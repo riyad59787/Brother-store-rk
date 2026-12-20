@@ -1,0 +1,6 @@
+{
+  "name": "SpeedX Store",
+  "description": "Production-ready Android app and game marketplace featuring cryptographic SHA-256 package verification, authorized developer releases, split APK architecture support, and multilingual discovery.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

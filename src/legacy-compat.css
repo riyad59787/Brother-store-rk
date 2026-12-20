@@ -1,0 +1,198 @@
+/* ==========================================================================
+   Brother Store Legacy & Low-End Browser Compatibility Layer
+   Restores full website layout, cards, header bar, icons, and Black/White
+   theme polarity on browsers that lack CSS @layer or oklch() support
+   (UC Browser, Opera Mini, Android 5-8 WebViews, older Chrome/Safari).
+   ========================================================================== */
+
+@supports not (color: oklch(0.5 0.2 150)) {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', Arial, sans-serif;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    background-color: #05070b !important;
+    color: #f8fafc !important;
+  }
+
+  html:not(.dark),
+  html:not(.dark) body,
+  html:not(.dark) #root {
+    background-color: #ffffff !important;
+    color: #090d16 !important;
+  }
+
+  header {
+    background-color: #24cd77 !important;
+    color: #ffffff !important;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    width: 100%;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  }
+
+  header > div {
+    display: -webkit-box;
+    display: -ms-flexbox;
+    display: flex;
+    -webkit-box-align: center;
+    -ms-flex-align: center;
+    align-items: center;
+    -webkit-box-pack: justify;
+    -ms-flex-pack: justify;
+    justify-content: space-between;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 8px 14px;
+    min-height: 56px;
+  }
+
+  header nav,
+  header .flex,
+  main .flex {
+    display: -webkit-box;
+    display: -ms-flexbox;
+    display: flex;
+    -webkit-box-align: center;
+    -ms-flex-align: center;
+    align-items: center;
+  }
+
+  main {
+    display: block;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 12px;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button {
+    cursor: pointer;
+    font-family: inherit;
+    border-radius: 10px;
+  }
+
+  section {
+    display: block;
+    margin-bottom: 14px;
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  html.dark section,
+  html.dark article {
+    background-color: #111726 !important;
+    border: 1px solid #243044 !important;
+    color: #f8fafc !important;
+  }
+
+  html:not(.dark) section,
+  html:not(.dark) article {
+    background-color: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    color: #090d16 !important;
+  }
+
+  article {
+    border-radius: 14px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+
+  footer {
+    padding: 20px 14px 72px;
+    margin-top: 28px;
+  }
+
+  html.dark footer {
+    background-color: #080b11 !important;
+    border-top: 1px solid #1e293b !important;
+    color: #cbd5e1 !important;
+  }
+
+  html:not(.dark) footer {
+    background-color: #f8fafc !important;
+    border-top: 1px solid #e2e8f0 !important;
+    color: #334155 !important;
+  }
+
+  .grid {
+    display: grid;
+    grid-gap: 14px;
+    gap: 14px;
+  }
+
+  .grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (min-width: 768px) {
+    .md\:grid-cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .md\:grid-cols-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .md\:grid-cols-6 {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .lg\:grid-cols-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .lg\:grid-cols-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .lg\:grid-cols-8 {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+  }
+
+  .hidden {
+    display: none;
+  }
+
+  @media (min-width: 640px) {
+    .sm\:inline,
+    .sm\:inline-flex,
+    .sm\:flex {
+      display: inline-flex;
+    }
+    .sm\:block {
+      display: block;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .lg\:flex {
+      display: flex;
+    }
+  }
+}

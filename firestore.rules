@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper function
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Wishlist: Authenticated users can manage their own wishlist
+    match /users/{userId}/wishlist/{appSlug} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Reviews & Ratings: Publicly viewable, users can submit ratings
+    match /apps/{appSlug}/reviews/{reviewId} {
+      allow read: if true;
+      allow create: if request.resource.data.rating >= 1 && request.resource.data.rating <= 5;
+      allow update, delete: if isAuthenticated() && (request.auth.uid == resource.data.userId);
+    }
+
+    // Published Apps Catalog: Publicly readable and writable for persistent multi-device app catalog
+    match /apps/{appSlug} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    match /published_apps/{appId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Default deny for other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,101 @@
+[
+  {
+    "id": "bkash",
+    "name": "bKash (বিকাশ)",
+    "type": "MFS",
+    "accountNumber": "01746006650",
+    "accountType": "Personal",
+    "instruction": "Send Money to 01746006650 or 01320492275",
+    "active": true
+  },
+  {
+    "id": "nagad",
+    "name": "Nagad (নগদ)",
+    "type": "MFS",
+    "accountNumber": "01320492275",
+    "accountType": "Personal",
+    "instruction": "Send Money to Nagad Personal 01320492275",
+    "active": true
+  },
+  {
+    "id": "rocket",
+    "name": "Rocket (রকেট)",
+    "type": "MFS",
+    "accountNumber": "01746006650",
+    "accountType": "Personal",
+    "instruction": "Send Money to Rocket Personal 01746006650 or 01643920399",
+    "active": true
+  },
+  {
+    "id": "upay",
+    "name": "Upay (উপায়)",
+    "type": "MFS",
+    "accountNumber": "01320492275",
+    "accountType": "Personal",
+    "instruction": "Send Money to Upay 01320492275",
+    "active": true
+  },
+  {
+    "id": "crypto_ton",
+    "name": "TON Network (The Open Network)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "TON",
+    "walletAddress": "UQDRlCaYbuqJXHI0l04aq9vrPvlnIyfmQ4d-9vgS_E4eVBVR",
+    "instruction": "Deposit TON coin or USDT on TON chain",
+    "active": true
+  },
+  {
+    "id": "crypto_trc",
+    "name": "TRON TRC20 (USDT)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "TRON TRC20",
+    "walletAddress": "0xf94710c72b9cdf037c5f86c6727fb9b056b6084a",
+    "instruction": "Deposit USDT on TRC20 network",
+    "active": true
+  },
+  {
+    "id": "crypto_bep",
+    "name": "Binance BEP20 (BNB / USDT)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "Binance BEP20",
+    "walletAddress": "F644ywMLzhYddj8dkxhWVQXMXMRXJ3XsjHuxxY6BUPp3",
+    "instruction": "Deposit BNB or BEP20 USDT",
+    "active": true
+  },
+  {
+    "id": "crypto_pol",
+    "name": "Polygon (POL / MATIC)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "Polygon",
+    "walletAddress": "0x6fd8b98a84dfd51dd3be4ee3e0ad0e4b920841d0",
+    "instruction": "Deposit POL / MATIC or Polygon USDT",
+    "active": true
+  },
+  {
+    "id": "crypto_sol",
+    "name": "Solana (SOL)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "Solana",
+    "walletAddress": "0x05a7be0be670b8dccc40f9bd00cfefed3785d314",
+    "instruction": "Deposit SOL or SPL tokens",
+    "active": true
+  },
+  {
+    "id": "crypto_erc",
+    "name": "Ethereum ERC20 (ETH / USDT)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "Ethereum ERC20",
+    "walletAddress": "0x018abcfdbb25cad3afd426cca77ad9d64692a257",
+    "instruction": "Deposit ERC20 USDT or ETH",
+    "active": true
+  },
+  {
+    "id": "crypto_arb",
+    "name": "Arbitrum (ARB)",
+    "type": "CRYPTO",
+    "cryptoNetwork": "Arbitrum",
+    "walletAddress": "0xe75b4bcac297fd40330fdadded50fec92394d625",
+    "instruction": "Deposit ARB or Arbitrum One tokens",
+    "active": true
+  }
+]

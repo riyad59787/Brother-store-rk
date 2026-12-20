@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" class="dark" data-palette="multicolor">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Brother Store – Verified Android App &amp; Game Marketplace</title>
+    <meta
+      name="description"
+      content="Discover, verify, and download authorized Android APK and Split APK releases on Brother Store with cryptographic SHA-256 verification."
+    />
+    <link rel="canonical" href="https://brother.store/" id="canonical-link" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Brother Store" />
+    <meta property="og:title" content="Brother Store – Verified Android App &amp; Game Marketplace" />
+    <meta
+      property="og:description"
+      content="Discover, verify, and download authorized Android APK and Split APK releases on Brother Store with cryptographic SHA-256 verification."
+    />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Brother Store – Verified Android App &amp; Game Marketplace" />
+    <meta
+      name="twitter:description"
+      content="Discover, verify, and download authorized Android APK and Split APK releases on Brother Store with cryptographic SHA-256 verification."
+    />
+
+    <!-- PWA & Mobile Web App Capabilities -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#0B0F17" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BrotherStore" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/Brother_Store_RK_1MB_d40c9314.jpg" />
+    <link rel="icon" type="image/jpeg" href="/assets/aistudio/Brother_Store_RK_1MB_d40c9314.jpg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/aistudio/Brother_Store_RK_1MB_d40c9314.jpg" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+
+    <!-- Typography: Righteous, Russo One, Syne, Bricolage Grotesque & Outfit (Bold Designer Display), Plus Jakarta Sans (Body), Hind Siliguri (Bengali) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Chakra+Petch:wght@600;700&family=Fredoka:wght@500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Orbitron:wght@600;700;800;900&family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Rajdhani:wght@600;700&family=Righteous&family=Russo+One&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Schema.org Structured Data (JSON-LD) -->
+    <script type="application/ld+json" id="schema-jsonld">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Brother Store",
+        "applicationCategory": "SoftwareApplication",
+        "operatingSystem": "Android, Web",
+        "description": "Authorized Android application and game marketplace with cryptographic SHA-256 release verification and private object storage delivery.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
+    <!-- Early Low-Quality / Legacy Browser Safe Mode Detection (Pre-Paint Anti-Glitch) -->
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('brother_store_perf_mode');
+          var ua = (navigator.userAgent || '').toLowerCase();
+          var isLegacyUa = /opera mini|ucbrowser|ucweb|samsungbrowser\/[0-9]\.|android [4-7]\.|miuibrowser/.test(ua);
+          var noBackdrop = typeof CSS === 'undefined' || !CSS.supports || !CSS.supports('backdrop-filter', 'blur(8px)');
+          var noColorMix = typeof CSS === 'undefined' || !CSS.supports || !CSS.supports('background', 'color-mix(in srgb, #fff 50%, transparent)');
+          var lowSpec = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) ||
+                        (navigator.deviceMemory && navigator.deviceMemory <= 2) ||
+                        (navigator.connection && navigator.connection.saveData);
+          if (saved === 'lite' || (!saved && (isLegacyUa || noBackdrop || noColorMix || lowSpec))) {
+            document.documentElement.classList.add('lite-mode', 'low-browser-safe');
+          }
+        } catch(e) {}
+      })();
+    </script>
+
+    <!-- Start.io Web Video Ad SDK Loader (Guarded: strictly never loads in Admin Console) -->
+    <script>
+      (function() {
+        var p = window.location.pathname;
+        if (!p.startsWith('/admin') && !p.startsWith('/brother-control-portal')) {
+          var startIoId = '209591447';
+          try {
+            var stored = localStorage.getItem('brother_store_ad_settings');
+            if (stored) {
+              var parsed = JSON.parse(stored);
+              if (parsed && parsed.startIoAppId) startIoId = parsed.startIoAppId;
+            }
+          } catch(e) {}
+          if (startIoId) {
+            window.startioAppId = startIoId;
+            var st = document.createElement('script');
+            st.src = 'https://cdn.start.io/web/sdk.js';
+            st.async = true;
+            st.setAttribute('data-app-id', startIoId);
+            document.head.appendChild(st);
+          }
+        }
+      })();
+    </script>
+    <!-- Monetag Ad Network (Zone 12087963 + Service Worker /sw.js Zone 12087953) -->
+    <script>
+      (function() {
+        var p = window.location.pathname || '';
+        if (!p.startsWith('/admin') && !p.startsWith('/brother-control-portal') && !p.startsWith('/secure-admin-portal')) {
+          (function(s){s.dataset.zone='12087963',s.src='https://al5sm.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')));
+          if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function() {
+              navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function() {});
+            });
+          }
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-[#0B0F17] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

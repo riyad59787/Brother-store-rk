@@ -1,0 +1,17 @@
+[
+  {
+    "planId": "30d",
+    "planName": "Pro VIP Pass",
+    "amount": "550",
+    "currency": "BDT (৳)",
+    "method": "bKash",
+    "receiverAccount": "01746006650",
+    "senderAccount": "01711000000",
+    "trxId": "9K8M7N6P5Q",
+    "userEmail": "testuser@brotherstore.local",
+    "id": "vip-dep-1794392162837-bujqk",
+    "timestamp": 1794392162837,
+    "status": "pending",
+    "statusStep": 2
+  }
+]

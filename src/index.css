@@ -1,0 +1,1434 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Righteous', 'Syne', 'Bricolage Grotesque', 'Outfit', 'Hind Siliguri', sans-serif;
+    --font-brand: 'Righteous', 'Bricolage Grotesque', 'Fredoka', 'Outfit', 'Hind Siliguri', sans-serif;
+    --font-cyber: 'Russo One', 'Chakra Petch', 'Orbitron', sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    /* 4K Motion Easing & Physics Variables (120Hz/144Hz Smoothness) */
+    --ease-4k: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease-in-out-smooth: cubic-bezier(0.65, 0, 0.35, 1);
+
+    /* Default Accent Variables (Emerald / Multi-Color Base) */
+    --brand-primary: #10b981;
+    --brand-secondary: #06b6d4;
+    --brand-tertiary: #8b5cf6;
+    --brand-glow: rgba(16, 185, 129, 0.25);
+  }
+
+  /* 4K Graphic Design High-DPI Font Antialiasing */
+  html, body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Default Dark / Light Data Palette support */
+  html[data-palette="dark"],
+  html.dark {
+    color-scheme: dark;
+    --color-emerald-300: #67e8f9;
+    --color-emerald-400: #22d3ee;
+    --color-emerald-500: #10b981;
+    --color-emerald-600: #0891b2;
+    --color-emerald-950: #042f2e;
+    --brand-primary: #10b981;
+    --brand-secondary: #06b6d4;
+    --brand-tertiary: #8b5cf6;
+    --brand-glow: rgba(16, 185, 129, 0.28);
+  }
+
+  html[data-palette="light"],
+  html:not(.dark) {
+    color-scheme: light;
+    --color-emerald-300: #6ee7b7;
+    --color-emerald-400: #34d399;
+    --color-emerald-500: #10b981;
+    --color-emerald-600: #059669;
+    --color-emerald-950: #022c22;
+    --brand-primary: #059669;
+    --brand-secondary: #0891b2;
+    --brand-tertiary: #7c3aed;
+    --brand-glow: rgba(5, 150, 105, 0.2);
+  }
+
+  /* Dynamic Multi-Color & Neon Universe Theme Palettes */
+  html[data-palette="neon_universe"].dark {
+    --color-emerald-300: #67e8f9;
+    --color-emerald-400: #a855f7;
+    --color-emerald-500: #8b5cf6;
+    --color-emerald-600: #3b82f6;
+    --color-emerald-950: #0a0f1f;
+    --brand-primary: #a855f7;
+    --brand-secondary: #3b82f6;
+    --brand-tertiary: #06b6d4;
+    --brand-glow: rgba(168, 85, 247, 0.34);
+  }
+
+  html[data-palette="neon_universe"]:not(.dark) {
+    --color-emerald-300: #7dd3fc;
+    --color-emerald-400: #6366f1;
+    --color-emerald-500: #4f46e5;
+    --color-emerald-600: #2563eb;
+    --color-emerald-950: #eef2ff;
+    --brand-primary: #6366f1;
+    --brand-secondary: #2563eb;
+    --brand-tertiary: #0891b2;
+    --brand-glow: rgba(79, 70, 229, 0.22);
+  }
+
+  html[data-palette="multicolor"] {
+    --color-emerald-300: #67e8f9;
+    --color-emerald-400: #22d3ee;
+    --color-emerald-500: #10b981;
+    --color-emerald-600: #0891b2;
+    --color-emerald-950: #042f2e;
+    --brand-primary: #10b981;
+    --brand-secondary: #06b6d4;
+    --brand-tertiary: #8b5cf6;
+    --brand-glow: rgba(6, 182, 212, 0.28);
+  }
+
+  html[data-palette="emerald"] {
+    --color-emerald-300: #6ee7b7;
+    --color-emerald-400: #34d399;
+    --color-emerald-500: #10b981;
+    --color-emerald-600: #059669;
+    --color-emerald-950: #022c22;
+    --brand-primary: #10b981;
+    --brand-secondary: #34d399;
+    --brand-tertiary: #059669;
+    --brand-glow: rgba(16, 185, 129, 0.28);
+  }
+
+  html[data-palette="violet"] {
+    --color-emerald-300: #c4b5fd;
+    --color-emerald-400: #a78bfa;
+    --color-emerald-500: #8b5cf6;
+    --color-emerald-600: #7c3aed;
+    --color-emerald-950: #2e1065;
+    --brand-primary: #8b5cf6;
+    --brand-secondary: #ec4899;
+    --brand-tertiary: #6366f1;
+    --brand-glow: rgba(139, 92, 246, 0.3);
+  }
+
+  html[data-palette="cyan"] {
+    --color-emerald-300: #67e8f9;
+    --color-emerald-400: #22d3ee;
+    --color-emerald-500: #06b6d4;
+    --color-emerald-600: #0284c7;
+    --color-emerald-950: #083344;
+    --brand-primary: #06b6d4;
+    --brand-secondary: #3b82f6;
+    --brand-tertiary: #10b981;
+    --brand-glow: rgba(6, 182, 212, 0.3);
+  }
+
+  html[data-palette="amber"] {
+    --color-emerald-300: #fcd34d;
+    --color-emerald-400: #fbbf24;
+    --color-emerald-500: #f59e0b;
+    --color-emerald-600: #d97706;
+    --color-emerald-950: #451a03;
+    --brand-primary: #f59e0b;
+    --brand-secondary: #f97316;
+    --brand-tertiary: #eab308;
+    --brand-glow: rgba(245, 158, 11, 0.28);
+  }
+
+  html[data-palette="rose"] {
+    --color-emerald-300: #fda4af;
+    --color-emerald-400: #fb7185;
+    --color-emerald-500: #f43f5e;
+    --color-emerald-600: #e11d48;
+    --color-emerald-950: #4c0519;
+    --brand-primary: #f43f5e;
+    --brand-secondary: #a855f7;
+    --brand-tertiary: #ec4899;
+    --brand-glow: rgba(244, 63, 94, 0.28);
+  }
+
+  /* Crisp Black & White Monochrome Theme Palette */
+  html[data-palette="bw"].dark {
+    --color-emerald-300: #ffffff;
+    --color-emerald-400: #e2e8f0;
+    --color-emerald-500: #f8fafc;
+    --color-emerald-600: #cbd5e1;
+    --color-emerald-950: #000000;
+    --brand-primary: #ffffff;
+    --brand-secondary: #d4d4d8;
+    --brand-tertiary: #a1a1aa;
+    --brand-glow: rgba(255, 255, 255, 0.22);
+  }
+
+  html[data-palette="bw"]:not(.dark) {
+    --color-emerald-300: #334155;
+    --color-emerald-400: #1e293b;
+    --color-emerald-500: #090d16;
+    --color-emerald-600: #000000;
+    --color-emerald-950: #ffffff;
+    --brand-primary: #090d16;
+    --brand-secondary: #3f3f46;
+    --brand-tertiary: #71717a;
+    --brand-glow: rgba(0, 0, 0, 0.16);
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+
+  /* Universal Dark-Mode High-Contrast Text Legibility */
+  html.dark,
+  html.dark body {
+    background-color: #0B0F17;
+    color: #f8fafc;
+  }
+
+  html.dark h1,
+  html.dark h2,
+  html.dark h3,
+  html.dark h4 {
+    color: #ffffff;
+  }
+
+  /* Prevent any dim or black text from becoming illegible on dark backgrounds */
+  html.dark .text-slate-900,
+  html.dark .text-slate-800,
+  html.dark .text-slate-700 {
+    color: #f8fafc;
+  }
+
+  html.dark .text-slate-600 {
+    color: #e2e8f0;
+  }
+
+  html.dark .text-slate-500 {
+    color: #cbd5e1;
+  }
+
+  html.dark .text-slate-400 {
+    color: #94a3b8;
+  }
+
+  /* Form inputs in dark mode */
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+  html.dark textarea,
+  html.dark select {
+    color: #f8fafc;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #64748b;
+  }
+
+  html {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: auto;
+    overscroll-behavior-x: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    background-color: #05070d;
+    color: #f8fafc;
+  }
+
+  html:not(.dark),
+  html:not(.dark) body,
+  html:not(.dark) #root {
+    background-color: #eef3f9;
+    color: #090d16;
+  }
+
+  body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
+    overscroll-behavior-x: none;
+    touch-action: pan-y pinch-zoom;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    min-height: 100vh;
+    position: relative;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  /* Allow dragging anywhere on cards, images, and buttons to scroll vertically smoothly */
+  img, a, button, .smooth-card, [draggable] {
+    -webkit-user-drag: none;
+    user-drag: none;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .font-brand-casual {
+    font-family: 'Righteous', 'Bricolage Grotesque', 'Fredoka', 'Outfit', 'Hind Siliguri', sans-serif;
+    letter-spacing: 0.01em;
+    font-weight: 800;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+    font-weight: 800;
+  }
+
+  .font-mono, .tabular-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-brand-title {
+    font-family: 'Russo One', 'Syne', 'Orbitron', sans-serif;
+    letter-spacing: 0.04em;
+    font-weight: 800;
+  }
+
+  .text-cyber-glow {
+    text-shadow: 0 0 12px rgba(16, 185, 129, 0.45), 0 0 24px rgba(6, 182, 212, 0.25);
+  }
+
+  .text-gold-glow {
+    text-shadow: 0 0 12px rgba(251, 191, 36, 0.45), 0 0 24px rgba(245, 158, 11, 0.25);
+  }
+}
+
+/* ========================================================
+   Low-version Browser Anti-Glitch & Hardware Acceleration
+   ======================================================== */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hardware-accelerated {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Fallback for low-spec browsers where backdrop-filter or transparent gradient text breaks */
+@supports not (backdrop-filter: blur(10px)) {
+  .backdrop-blur-xs,
+  .backdrop-blur-sm,
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl,
+  .liquid-glass,
+  .liquid-glass-panel,
+  .glass-4k-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: #111827 !important;
+  }
+  html:not(.dark) .backdrop-blur-xs,
+  html:not(.dark) .backdrop-blur-sm,
+  html:not(.dark) .backdrop-blur-md,
+  html:not(.dark) .backdrop-blur-lg,
+  html:not(.dark) .backdrop-blur-xl,
+  html:not(.dark) .liquid-glass,
+  html:not(.dark) .liquid-glass-light,
+  html:not(.dark) .glass-4k-card {
+    background-color: #ffffff !important;
+  }
+}
+
+/* ========================================================
+   CRYSTAL-CLEAR LOW-BROWSER SAFE MODE ("চকচকা লাইট ভার্সন")
+   Ensures UC Browser, Opera Mini, old Android WebViews & low-RAM phones
+   render crisp, sharp, high-contrast cards with zero overlap or broken text
+   ======================================================== */
+html.lite-mode,
+html.low-browser-safe {
+  scroll-behavior: auto;
+}
+
+html.lite-mode .animate-particle-rise,
+html.lite-mode .animate-laser-top,
+html.lite-mode .animate-laser-bottom,
+html.lite-mode .animate-laser-left,
+html.lite-mode .animate-laser-right,
+html.lite-mode .animate-cyber-orb,
+html.lite-mode .animate-liquid-orb-a,
+html.lite-mode .animate-liquid-orb-b,
+html.lite-mode .animate-gaming-flyby,
+html.lite-mode .animate-gaming-streak,
+html.lite-mode .blur-3xl,
+html.lite-mode .blur-2xl,
+html.low-browser-safe .animate-particle-rise,
+html.low-browser-safe .animate-cyber-orb,
+html.low-browser-safe .blur-3xl,
+html.low-browser-safe .blur-2xl {
+  display: none !important;
+}
+
+html.lite-mode *,
+html.low-browser-safe * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+
+html.lite-mode .hardware-accelerated,
+html.lite-mode .smooth-card,
+html.lite-mode .card-3d-tilt,
+html.lite-mode .animate-smooth-enter,
+html.low-browser-safe .smooth-card,
+html.low-browser-safe .card-3d-tilt {
+  transform: none !important;
+  will-change: auto !important;
+  animation: none !important;
+  transition: border-color 120ms ease, background-color 120ms ease !important;
+}
+
+html.lite-mode .smooth-card:hover,
+html.lite-mode .card-3d-tilt:hover,
+html.lite-mode .btn-stylish-press:hover {
+  transform: none !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25) !important;
+}
+
+/* Replace transparent background-clip gradient text with solid ultra-legible colors */
+html.lite-mode .text-highlight,
+html.lite-mode .brand-gradient-text,
+html.lite-mode .text-stylish-neon,
+html.lite-mode .text-stylish-emerald,
+html.lite-mode .text-stylish-cyber,
+html.low-browser-safe .text-highlight,
+html.low-browser-safe .brand-gradient-text,
+html.low-browser-safe .text-stylish-neon,
+html.low-browser-safe .text-stylish-emerald,
+html.low-browser-safe .text-stylish-cyber {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  -webkit-text-fill-color: #34d399 !important;
+  color: #34d399 !important;
+  filter: none !important;
+}
+
+html.lite-mode:not(.dark) .text-highlight,
+html.lite-mode:not(.dark) .brand-gradient-text,
+html.lite-mode:not(.dark) .text-stylish-neon,
+html.lite-mode:not(.dark) .text-stylish-emerald,
+html.lite-mode:not(.dark) .text-stylish-cyber {
+  -webkit-text-fill-color: #059669 !important;
+  color: #059669 !important;
+}
+
+html.lite-mode .text-highlight-gold,
+html.lite-mode .text-stylish-gold,
+html.low-browser-safe .text-highlight-gold,
+html.low-browser-safe .text-stylish-gold {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  -webkit-text-fill-color: #fbbf24 !important;
+  color: #fbbf24 !important;
+  filter: none !important;
+}
+
+html.lite-mode .text-stylish-violet,
+html.lite-mode .text-stylish-chrome {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  color: #f8fafc !important;
+  filter: none !important;
+}
+
+/* Crisp solid opaque surfaces and sharp 1px borders in Lite Safe Mode */
+html.lite-mode.dark .glass-4k-card,
+html.lite-mode.dark .liquid-glass-panel,
+html.lite-mode.dark .smooth-card,
+html.lite-mode.dark .brand-mesh-surface {
+  background-color: #111827 !important;
+  background-image: none !important;
+  border-color: #263248 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+}
+
+html.lite-mode:not(.dark) .glass-4k-card,
+html.lite-mode:not(.dark) .liquid-glass-light,
+html.lite-mode:not(.dark) .smooth-card,
+html.lite-mode:not(.dark) .brand-mesh-surface {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+}
+
+html.lite-mode .gaming-shimmer-card::after,
+html.lite-mode .liquid-button-sheen::before {
+  display: none !important;
+}
+
+/* App Launch Transition Keyframes (Zero-Blur GPU Composited) */
+@keyframes appLaunchZoom {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes appLaunchRipple {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+.animate-app-launch-zoom {
+  animation: appLaunchZoom 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-app-launch-ripple {
+  animation: appLaunchRipple 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Stylish Highlights & Glowing Typographic Hierarchy */
+.text-highlight {
+  background: linear-gradient(135deg, #10b981 0%, #06b6d4 50%, #8b5cf6 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 800;
+}
+
+.text-highlight-gold {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #f97316 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 800;
+}
+
+.badge-highlight {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.18));
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+/* Custom utility for balanced headlines without orphans */
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Smooth compositor-only page & card animations (Zero CPU blur passes) */
+@keyframes smoothViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gamingFlybyAcross {
+  0% {
+    opacity: 0;
+    transform: translate3d(-110%, 10px, 0) scale(0.94);
+  }
+  12% {
+    opacity: 1;
+    transform: translate3d(0%, 0px, 0) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translate3d(0%, -2px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(115%, -10px, 0) scale(0.94);
+  }
+}
+
+@keyframes gamingStreakSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+@keyframes floatCyberOrb {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, -12px, 0) scale(1.06);
+  }
+}
+
+@keyframes futuristicAppEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes futuristicGlowPulse {
+  0%, 100% {
+    box-shadow: 0 0 15px -3px var(--brand-glow);
+  }
+  50% {
+    box-shadow: 0 0 25px 2px var(--brand-glow);
+  }
+}
+
+.animate-smooth-enter {
+  animation: futuristicAppEnter 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.futuristic-glow-active {
+  box-shadow: 0 0 18px -2px var(--brand-glow);
+}
+
+.animate-gaming-flyby {
+  animation: gamingFlybyAcross 4.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-gaming-streak {
+  animation: gamingStreakSweep 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-cyber-orb {
+  animation: floatCyberOrb 10s ease-in-out infinite;
+}
+
+.smooth-card {
+  position: relative;
+  contain: layout style;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.smooth-card:hover {
+  transform: translate3d(0, -3px, 0);
+  box-shadow:
+    0 12px 24px -10px rgba(6, 182, 212, 0.18),
+    0 0 0 1px rgba(34, 211, 238, 0.25);
+}
+
+.smooth-card:active {
+  transform: translate3d(0, 0, 0) scale(0.985);
+  transition-duration: 70ms;
+}
+
+/* Gaming Diagonal Shimmer Glare on Cards & Buttons */
+.gaming-shimmer-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.gaming-shimmer-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(6, 182, 212, 0.14) 50%,
+    transparent 75%
+  );
+  transform: translateX(-130%);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.gaming-shimmer-card:hover::after {
+  transform: translateX(130%);
+}
+
+/* Multi-color gradient brand text & buttons */
+.brand-gradient-text {
+  background: linear-gradient(
+    135deg,
+    var(--brand-primary) 0%,
+    var(--brand-secondary) 50%,
+    var(--brand-tertiary) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.brand-gradient-bg {
+  background: linear-gradient(
+    135deg,
+    var(--brand-primary) 0%,
+    var(--brand-secondary) 100%
+  );
+}
+
+.brand-mesh-surface {
+  background-image: radial-gradient(
+      at 0% 0%,
+      color-mix(in srgb, var(--brand-primary) 16%, transparent) 0px,
+      transparent 55%
+    ),
+    radial-gradient(
+      at 100% 0%,
+      color-mix(in srgb, var(--brand-secondary) 14%, transparent) 0px,
+      transparent 55%
+    ),
+    radial-gradient(
+      at 50% 100%,
+      color-mix(in srgb, var(--brand-tertiary) 12%, transparent) 0px,
+      transparent 60%
+    );
+}
+
+.gaming-cyber-grid {
+  background-size: 36px 36px;
+  background-image: linear-gradient(
+      to right,
+      rgba(148, 163, 184, 0.04) 1px,
+      transparent 1px
+    ),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+}
+
+/* Liquid UI Morphing & Glassmorphic Surface Utilities */
+@keyframes liquidOrbFloatA {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(28px, -22px, 0) scale(1.12) rotate(12deg);
+  }
+  66% {
+    transform: translate3d(-18px, 18px, 0) scale(0.94) rotate(-8deg);
+  }
+}
+
+@keyframes liquidOrbFloatB {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1) rotate(0deg);
+  }
+  40% {
+    transform: translate3d(-30px, 24px, 0) scale(1.15) rotate(-15deg);
+  }
+  75% {
+    transform: translate3d(22px, -16px, 0) scale(0.92) rotate(10deg);
+  }
+}
+
+@keyframes liquidSheenSweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+  }
+}
+
+.animate-liquid-orb-a {
+  animation: liquidOrbFloatA 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-liquid-orb-b {
+  animation: liquidOrbFloatB 11s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.liquid-glass-panel {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 18px 40px -15px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+}
+
+.liquid-glass-light {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 16px 36px -15px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(15, 23, 42, 0.06) inset;
+}
+
+.liquid-button-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.liquid-button-sheen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.28),
+    transparent
+  );
+  transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.liquid-button-sheen:hover::before {
+  transform: translate3d(320%, 0, 0) skewX(-18deg);
+}
+
+/* ========================================================
+   Perimeter Ambient Laser Borders & Rising Energy Particles
+   ======================================================== */
+@keyframes perimeterLaserH {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes perimeterLaserHReverse {
+  0% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+}
+
+@keyframes perimeterLaserV {
+  0% {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+@keyframes perimeterLaserVDown {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes risingParticleFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+    transform: translate3d(10px, -25vh, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-14px, -55vh, 0) scale(1.15);
+  }
+  80% {
+    opacity: 0.7;
+    transform: translate3d(8px, -85vh, 0) scale(0.9);
+  }
+  100% {
+    transform: translate3d(0, -110vh, 0) scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes cornerPulseGlow {
+  0%, 100% {
+    opacity: 0.45;
+    filter: drop-shadow(0 0 4px var(--brand-glow));
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    filter: drop-shadow(0 0 14px var(--brand-primary));
+    transform: scale(1.08);
+  }
+}
+
+@keyframes clickRippleExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.95;
+  }
+  60% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes clickSparkFly {
+  0% {
+    transform: translate(-50%, -50%) translate(0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate(var(--spark-tx), var(--spark-ty)) scale(0);
+    opacity: 0;
+  }
+}
+
+.animate-laser-top {
+  animation: perimeterLaserH 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-laser-bottom {
+  animation: perimeterLaserHReverse 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-laser-left {
+  animation: perimeterLaserV 4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-laser-right {
+  animation: perimeterLaserVDown 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-corner-pulse {
+  animation: cornerPulseGlow 3s ease-in-out infinite;
+}
+
+.animate-particle-rise {
+  animation: risingParticleFloat var(--particle-duration, 8s) cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+.click-ripple {
+  position: fixed;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 99999;
+  transform: translate(-50%, -50%);
+  animation: clickRippleExpand 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.click-spark {
+  position: fixed;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 99999;
+  animation: clickSparkFly 550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ========================================================
+   3D Typography, Extrusion Depth & Holographic Lighting
+   ======================================================== */
+.text-3d-cyber {
+  text-shadow:
+    0 1px 0 #0891b2,
+    0 2px 0 #0e7490,
+    0 3px 0 #155e75,
+    0 4px 0 #164e63,
+    0 5px 12px rgba(6, 182, 212, 0.45);
+  transform: translateZ(10px);
+}
+
+.text-3d-emerald {
+  text-shadow:
+    0 1px 0 #059669,
+    0 2px 0 #047857,
+    0 3px 0 #065f46,
+    0 4px 0 #064e3b,
+    0 6px 14px rgba(16, 185, 129, 0.5);
+  transform: translateZ(10px);
+}
+
+.text-3d-gold {
+  text-shadow:
+    0 1px 0 #d97706,
+    0 2px 0 #b45309,
+    0 3px 0 #92400e,
+    0 4px 0 #78350f,
+    0 6px 14px rgba(245, 158, 11, 0.5);
+  transform: translateZ(10px);
+}
+
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+/* 3D Floating & Spinning Keyframes */
+@keyframes float3D {
+  0%, 100% {
+    transform: translateY(0px) rotateX(0deg) rotateY(0deg);
+  }
+  25% {
+    transform: translateY(-8px) rotateX(3deg) rotateY(4deg);
+  }
+  50% {
+    transform: translateY(-14px) rotateX(0deg) rotateY(-3deg);
+  }
+  75% {
+    transform: translateY(-6px) rotateX(-3deg) rotateY(2deg);
+  }
+}
+
+@keyframes spin3DIsometric {
+  0% {
+    transform: rotateX(-20deg) rotateY(0deg);
+  }
+  100% {
+    transform: rotateX(-20deg) rotateY(360deg);
+  }
+}
+
+@keyframes hologramPulse {
+  0%, 100% {
+    opacity: 0.9;
+    filter: drop-shadow(0 0 10px rgba(6, 182, 212, 0.5));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 24px rgba(16, 185, 129, 0.8));
+  }
+}
+
+.animate-float-3d {
+  animation: float3D 6s ease-in-out infinite;
+}
+
+.animate-spin-3d {
+  animation: spin3DIsometric 14s linear infinite;
+}
+
+.animate-hologram {
+  animation: hologramPulse 3.5s ease-in-out infinite;
+}
+
+/* 3D Interactive Card Lift & Specular Glow (Compositor-Only 120Hz) */
+.card-3d-tilt {
+  contain: layout style;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-3d-tilt:hover {
+  transform: translate3d(0, -4px, 0) scale(1.01);
+  box-shadow:
+    0 16px 32px -12px rgba(6, 182, 212, 0.22),
+    0 0 16px 0px rgba(16, 185, 129, 0.18);
+}
+
+.card-3d-tilt:active {
+  transform: translate3d(0, -1px, 0) scale(0.99);
+  transition-duration: 75ms;
+}
+
+/* Custom 3D Cursor cursor-none trigger for desktop only */
+@media (hover: hover) and (pointer: fine) {
+  html.has-custom-3d-cursor,
+  html.has-custom-3d-cursor body,
+  html.has-custom-3d-cursor a,
+  html.has-custom-3d-cursor button,
+  html.has-custom-3d-cursor [role="button"],
+  html.has-custom-3d-cursor input,
+  html.has-custom-3d-cursor select {
+    cursor: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-3d,
+  .animate-spin-3d,
+  .animate-hologram,
+  .card-3d-tilt,
+  .card-3d-tilt:hover,
+  .animate-subtle-glow,
+  .animate-shimmer-sweep {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ========================================================
+   Ultra-Stylish Cyber Typography & Display Font Hierarchy
+   ======================================================== */
+.font-brand-title {
+  font-family: 'Russo One', 'Syne', 'Orbitron', 'Outfit', 'Hind Siliguri', sans-serif;
+  letter-spacing: 0.04em;
+  font-weight: 800;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-cyber-display {
+  font-family: 'Russo One', 'Chakra Petch', 'Orbitron', sans-serif;
+  letter-spacing: 0.05em;
+  font-feature-settings: "ss01", "ss02";
+}
+
+.font-stylish-accent {
+  font-family: 'Rajdhani', 'Chakra Petch', 'Hind Siliguri', sans-serif;
+  letter-spacing: 0.08em;
+}
+
+.font-display {
+  font-family: 'Righteous', 'Syne', 'Outfit', 'Hind Siliguri', sans-serif;
+  font-weight: 800;
+  font-feature-settings: "cv02", "cv04";
+}
+
+.font-stylish-heading {
+  font-family: 'Righteous', 'Syne', 'Chakra Petch', 'Outfit', 'Hind Siliguri', sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* 3D Perspective & Depth Text Shadows */
+.text-3d-title {
+  text-shadow: 0 1px 0 #1e293b, 0 2px 0 #0f172a, 0 3px 6px rgba(0, 0, 0, 0.6), 0 0 15px rgba(34, 211, 238, 0.3);
+}
+
+.text-3d-emerald {
+  text-shadow: 0 1px 0 #064e3b, 0 2px 0 #022c22, 0 4px 10px rgba(0, 0, 0, 0.7), 0 0 18px rgba(16, 185, 129, 0.45);
+}
+
+/* Multi-Font Text Design Treatments & Glowing Highlights */
+.text-stylish-neon {
+  background: linear-gradient(135deg, #ffffff 0%, #a7f3d0 35%, #22d3ee 70%, #67e8f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 16px rgba(34, 211, 238, 0.45));
+}
+
+.text-stylish-gold {
+  background: linear-gradient(135deg, #fffbeb 0%, #fde68a 40%, #f59e0b 80%, #d97706 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.4));
+}
+
+.text-stylish-emerald {
+  background: linear-gradient(135deg, #ecfdf5 0%, #6ee7b7 40%, #10b981 80%, #059669 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 16px rgba(16, 185, 129, 0.45));
+}
+
+.text-stylish-cyber {
+  background: linear-gradient(135deg, #f0fdf4 0%, #67e8f9 35%, #06b6d4 75%, #3b82f6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(6, 182, 212, 0.45));
+}
+
+.text-stylish-violet {
+  background: linear-gradient(135deg, #f5f3ff 0%, #c4b5fd 35%, #a855f7 75%, #ec4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(168, 85, 247, 0.45));
+}
+
+.text-stylish-chrome {
+  background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 30%, #94a3b8 60%, #f8fafc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.25));
+}
+
+/* Subtle Breathing Glow for Cards and Featured Badges */
+@keyframes subtleAmbientPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px -6px rgba(0, 0, 0, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.3), 0 12px 32px -6px rgba(6, 182, 212, 0.25);
+  }
+}
+
+.animate-subtle-glow {
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.22), 0 10px 26px -6px rgba(6, 182, 212, 0.18);
+}
+
+/* Silky 120Hz Button Press Micro-Interactions */
+.btn-stylish-press {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-stylish-press:hover {
+  transform: translate3d(0, -1.5px, 0) scale(1.015);
+  filter: brightness(1.06);
+  box-shadow: 0 8px 20px -6px var(--brand-glow);
+}
+
+.btn-stylish-press:active {
+  transform: translate3d(0, 1px, 0) scale(0.97);
+  filter: brightness(0.95);
+  box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.35);
+  transition-duration: 70ms;
+}
+
+/* 4K Specular Panels & Glass Elements (Low-Cost Blur) */
+.glass-4k-card {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 16px 36px -12px rgba(0, 0, 0, 0.55);
+}
+
+.glass-4k-pill {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-4k-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
+.glass-4k-pill:active {
+  transform: translateY(0.5px) scale(0.97);
+  transition-duration: 90ms;
+}
+
+/* Tactile Icon Micro-Spring */
+.icon-spring-hover {
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.icon-spring-hover:hover {
+  transform: scale(1.18) rotate(-4deg);
+}
+
+/* Epic Store Backdrop Compositor-Only Drift & Side Beams (Disabled in Lite Mode) */
+@keyframes backdropBreathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.02);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) scale(1.055);
+  }
+}
+
+@keyframes sideBeamDrift {
+  0% {
+    transform: translate3d(0, -120%, 0);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  75% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 320%, 0);
+    opacity: 0;
+  }
+}
+
+.animate-backdrop-breathe {
+  animation: backdropBreathe 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-side-beam {
+  animation: sideBeamDrift 6.5s linear infinite;
+  will-change: transform, opacity;
+}
+
+html.lite-mode .animate-backdrop-breathe,
+html.lite-mode .animate-side-beam,
+html.perf-lite .animate-backdrop-breathe,
+html.perf-lite .animate-side-beam,
+html.perf-lite .animate-float-3d,
+html.perf-lite .animate-spin-3d,
+html.perf-lite .animate-hologram {
+  animation: none !important;
+  transform: none !important;
+}
+
+/* ========================================================
+   Brother Store RK — 3D Neon Glassmorphism & Universe FX
+   ======================================================== */
+.neon-universe-panel {
+  background: linear-gradient(145deg, rgba(10, 15, 31, 0.88), rgba(14, 20, 42, 0.78));
+  border: 1px solid rgba(139, 92, 246, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 50px -18px rgba(5, 7, 13, 0.75),
+    0 0 28px -12px rgba(168, 85, 247, 0.22);
+}
+
+html:not(.dark) .neon-universe-panel {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.9), rgba(244, 247, 255, 0.86));
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 42px -18px rgba(30, 41, 59, 0.14);
+}
+
+html.perf-ultra .neon-universe-panel,
+html.perf-balanced .neon-universe-panel {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+html.perf-lite .neon-universe-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: #0b1121;
+}
+
+html:not(.dark).perf-lite .neon-universe-panel {
+  background: #ffffff;
+}
+
+.neon-explore-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(125deg, #8b5cf6 0%, #3b82f6 52%, #06b6d4 100%);
+  box-shadow:
+    0 10px 28px -6px rgba(139, 92, 246, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neon-explore-btn:hover {
+  transform: translate3d(0, -2px, 0) scale(1.015);
+  box-shadow:
+    0 14px 36px -6px rgba(59, 130, 246, 0.6),
+    0 0 22px rgba(6, 182, 212, 0.35);
+}
+
+.neon-explore-btn:active {
+  transform: translate3d(0, 1px, 0) scale(0.98);
+  transition-duration: 70ms;
+}
+
+@keyframes neonSplashProgress {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.animate-splash-progress {
+  animation: neonSplashProgress 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Smooth GPU Ray Sweeps */
+@keyframes lightRayDrift {
+  0%, 100% {
+    transform: translate3d(-4%, 0, 0) rotate(-18deg);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(4%, -2%, 0) rotate(-15deg);
+    opacity: 0.48;
+  }
+}
+
+.animate-light-ray {
+  animation: lightRayDrift 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+html.perf-balanced .animate-light-ray,
+html.perf-lite .animate-light-ray,
+html[data-anim-intensity="subtle"] .animate-light-ray {
+  animation: none !important;
+}
+
+
+
+
