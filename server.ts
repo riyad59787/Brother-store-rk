@@ -52,7 +52,35 @@ import {
   getDeveloperProfileAndApps,
   publishDeveloperLinkApp,
   deleteDeveloperAppRecord,
+  updateReleaseDownloadUrl,
+  listTrashedApps,
+  restoreTrashedApp,
+  permanentlyDeleteTrashedApp,
+  exportFullCatalogBackup,
+  importCatalogBackupMerge,
+  listPublicUsersForAdmin,
+  adminSetUserPremiumStatus,
 } from './src/db/repository.ts';
+import {
+  saveUploadedMedia,
+  loadMediaAssetById,
+  getMediaStorageMode,
+} from './src/services/mediaStorage.ts';
+import {
+  getPostgresHealth,
+  pgGetKv,
+  pgSetKv,
+} from './src/db/pgPersistence.ts';
+import {
+  createDownloadJob,
+  getDownloadJobSnapshot,
+  subscribeDownloadJob,
+  updateDownloadJobProgress,
+  completeDownloadJob,
+  failDownloadJob,
+  inspectMediaFireUrl,
+  isValidMediaFireHost,
+} from './src/services/downloadTracker.ts';
 import { getOrCreateUser, recordAuditLog } from './src/db/users.ts';
 import {
   requireAuth,
@@ -116,16 +144,43 @@ async function startServer() {
     '/uploads',
     express.static(path.join(process.cwd(), 'public/uploads'))
   );
+  // Safe static route for legacy /src/assets/images/* references (falls back to public/images/catalog/* in production builds)
+  app.use(
+    '/src/assets/images',
+    express.static(path.join(process.cwd(), 'public/images/catalog'))
+  );
   app.use(
     '/src/assets/images',
     express.static(path.join(process.cwd(), 'src/assets/images'))
   );
+  // Persistent media endpoint backed by PostgreSQL media_assets (survives Vercel redeploys)
+  app.get('/api/media/:id', async (req, res) => {
+    try {
+      const rawId = String(req.params.id || '');
+      const asset = await loadMediaAssetById(rawId);
+      if (!asset) {
+        return res.status(404).json({ error: 'Media asset not found.' });
+      }
+      const etag = `"${asset.sha256}"`;
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+      res.setHeader('Content-Type', asset.mimeType);
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(asset.buffer);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to serve media asset.' });
+    }
+  });
 
   // Rate limiters
   const downloadLimiter = createRateLimiter(25, 'download-session');
   const takedownLimiter = createRateLimiter(10, 'takedown-submit');
   const adminMutationLimiter = createRateLimiter(40, 'admin-mutation');
   const adminLoginLimiter = createRateLimiter(12, 'admin-login');
+  const aiLimiter = createRateLimiter(20, 'ai-assistant');
 
   const USER_TOKEN_SECRET =
     process.env.ADMIN_SESSION_SECRET ||
@@ -419,10 +474,10 @@ async function startServer() {
   // ==========================================
   // GOOGLE GEMINI AI SUITE (/api/ai/*)
   // ==========================================
-  app.post('/api/ai/agent', async (req, res) => {
+  app.post('/api/ai/agent', aiLimiter, async (req, res) => {
     try {
       await ensureDatabaseSeeded();
-      const { message, history, lang, mode, useSearch } = req.body || {};
+      const { message, history, lang, mode, useSearch, activeDownload } = req.body || {};
       if (!message || typeof message !== 'string' || !message.trim()) {
         return res.status(400).json({
           error: 'Please enter a question for Google Gemini.',
@@ -431,11 +486,15 @@ async function startServer() {
       const validMode =
         mode === 'fast' || mode === 'thinking' ? mode : 'hydrogen';
       const result = await askBrotherStoreAiAgent({
-        message: message.trim(),
-        history: Array.isArray(history) ? history : [],
+        message: message.trim().slice(0, 2000),
+        history: Array.isArray(history) ? history.slice(-14) : [],
         lang: lang === 'en' ? 'en' : 'bn',
         mode: validMode,
-        useSearch: useSearch !== false,
+        useSearch: useSearch === true,
+        activeDownload:
+          activeDownload && typeof activeDownload === 'object'
+            ? activeDownload
+            : undefined,
       });
       res.json(result);
     } catch (error: any) {
@@ -447,7 +506,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/transcribe', async (req, res) => {
+  app.post('/api/ai/transcribe', aiLimiter, async (req, res) => {
     try {
       const { base64Data, mimeType, languageHint } = req.body || {};
       if (!base64Data || typeof base64Data !== 'string') {
@@ -470,7 +529,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/video-to-text', async (req, res) => {
+  app.post('/api/ai/video-to-text', aiLimiter, async (req, res) => {
     try {
       const { base64Data, mimeType, mode, customPrompt, lang } = req.body || {};
       if (!base64Data || typeof base64Data !== 'string') {
@@ -553,6 +612,26 @@ async function startServer() {
             appRecord.sourceType === 'official_external');
 
         if (isExternalOnlyRelease && release.externalDownloadUrl) {
+          const inspection = await inspectMediaFireUrl(release.externalDownloadUrl);
+          const ext = release.packageFormat === 'xapk_split' ? 'xapk' : 'apk';
+          const fileName =
+            inspection.fileName ||
+            `${appRecord.slug}-${release.versionName}.${ext}`;
+          const job = createDownloadJob({
+            fileName,
+            appName: appRecord.name,
+            sourceType: inspection.supportsDirectStream
+              ? 'mediafire_direct'
+              : 'external_untracked',
+            totalBytes:
+              inspection.supportsDirectStream && inspection.contentLength > 0
+                ? inspection.contentLength
+                : 0,
+            status: inspection.supportsDirectStream
+              ? 'connecting'
+              : 'external_untracked',
+          });
+
           await recordDownloadEvent({
             appId: appRecord.id,
             releaseId: release.id,
@@ -564,16 +643,30 @@ async function startServer() {
             userEmail: verifiedPublicUser?.email,
           });
 
+          const proxyStreamUrl = inspection.supportsDirectStream && inspection.directUrl
+            ? `/api/downloads/mediafire-stream?url=${encodeURIComponent(
+                inspection.directUrl
+              )}&fileName=${encodeURIComponent(fileName)}&jobId=${encodeURIComponent(
+                job.jobId
+              )}`
+            : null;
+
           return res.json({
             downloadUrl: release.externalDownloadUrl,
+            streamUrl: proxyStreamUrl,
+            jobId: job.jobId,
+            trackingMode: inspection.trackingMode,
+            supportsDirectStream: inspection.supportsDirectStream,
+            inspectionReason: inspection.reason,
             deliveryType: 'official_external',
             expiresInSeconds: 300,
             expiresAt: new Date(Date.now() + 300000).toISOString(),
-            fileName: `${appRecord.slug}-${release.versionName}.${
-              release.packageFormat === 'xapk_split' ? 'xapk' : 'apk'
-            }`,
+            fileName,
             sha256: release.sha256,
-            fileSize: release.fileSize,
+            fileSize:
+              inspection.contentLength > 0
+                ? inspection.contentLength
+                : release.fileSize,
             packageFormat: release.packageFormat,
             installNotes: release.installNotes,
             scanStatus: release.scanStatus,
@@ -588,8 +681,26 @@ async function startServer() {
           });
         }
 
-        // If redistribution is disabled but externalDownloadUrl exists, return externalDownloadUrl
+        // If redistribution is disabled but externalDownloadUrl exists, inspect & return MediaFire URL honestly
         if (!appRecord.redistributionAuthorized && release.externalDownloadUrl) {
+          const inspection = await inspectMediaFireUrl(release.externalDownloadUrl);
+          const fileName =
+            inspection.fileName || `${appRecord.slug}-${release.versionName}.apk`;
+          const job = createDownloadJob({
+            fileName,
+            appName: appRecord.name,
+            sourceType: inspection.supportsDirectStream
+              ? 'mediafire_direct'
+              : 'external_untracked',
+            totalBytes:
+              inspection.supportsDirectStream && inspection.contentLength > 0
+                ? inspection.contentLength
+                : 0,
+            status: inspection.supportsDirectStream
+              ? 'connecting'
+              : 'external_untracked',
+          });
+
           await recordDownloadEvent({
             appId: appRecord.id,
             releaseId: release.id,
@@ -603,12 +714,27 @@ async function startServer() {
 
           return res.json({
             downloadUrl: release.externalDownloadUrl,
+            streamUrl:
+              inspection.supportsDirectStream && inspection.directUrl
+                ? `/api/downloads/mediafire-stream?url=${encodeURIComponent(
+                    inspection.directUrl
+                  )}&fileName=${encodeURIComponent(fileName)}&jobId=${encodeURIComponent(
+                    job.jobId
+                  )}`
+                : null,
+            jobId: job.jobId,
+            trackingMode: inspection.trackingMode,
+            supportsDirectStream: inspection.supportsDirectStream,
+            inspectionReason: inspection.reason,
             deliveryType: 'official_external',
             expiresInSeconds: 300,
             expiresAt: new Date(Date.now() + 300000).toISOString(),
-            fileName: `${appRecord.slug}-${release.versionName}.apk`,
+            fileName,
             sha256: release.sha256,
-            fileSize: release.fileSize,
+            fileSize:
+              inspection.contentLength > 0
+                ? inspection.contentLength
+                : release.fileSize,
             packageFormat: release.packageFormat,
             installNotes: release.installNotes,
             scanStatus: release.scanStatus,
@@ -625,6 +751,19 @@ async function startServer() {
           releaseId: release.id,
         });
 
+        const job = createDownloadJob({
+          fileName,
+          appName: appRecord.name,
+          sourceType: 'signed_vault',
+          totalBytes: Number(release.fileSize || 0),
+          status: 'connecting',
+        });
+
+        const sep = signed.downloadUrl.includes('?') ? '&' : '?';
+        const trackedStreamUrl = signed.downloadUrl.startsWith('/api/')
+          ? `${signed.downloadUrl}${sep}jobId=${encodeURIComponent(job.jobId)}`
+          : signed.downloadUrl;
+
         await recordDownloadEvent({
           appId: appRecord.id,
           releaseId: release.id,
@@ -638,6 +777,13 @@ async function startServer() {
 
         res.json({
           downloadUrl: signed.downloadUrl,
+          streamUrl: trackedStreamUrl,
+          externalUrl: release.externalDownloadUrl || null,
+          jobId: job.jobId,
+          trackingMode: signed.downloadUrl.startsWith('/api/')
+            ? 'server_stream'
+            : 'external_untracked',
+          supportsDirectStream: signed.downloadUrl.startsWith('/api/'),
           deliveryType: 'signed_storage',
           storageProvider: signed.storageProvider,
           expiresInSeconds: signed.expiresInSeconds,
@@ -657,6 +803,152 @@ async function startServer() {
       }
     }
   );
+
+  // Inspect MediaFire URL honestly (SSRF-safe allowlist)
+  app.post('/api/downloads/inspect', downloadLimiter, async (req, res) => {
+    try {
+      const { url } = req.body || {};
+      if (!url || typeof url !== 'string') {
+        return res.status(400).json({ error: 'URL is required.' });
+      }
+      const inspection = await inspectMediaFireUrl(url);
+      res.json(inspection);
+    } catch (error: any) {
+      res.status(500).json({
+        error: error.message || 'Failed to inspect download URL.',
+      });
+    }
+  });
+
+  // Real-time Server-Sent Events (SSE) progress feed for native Chrome downloads
+  app.get('/api/downloads/progress/:jobId', (req, res) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const initial = getDownloadJobSnapshot(jobId);
+
+    if (req.query.format === 'json') {
+      if (!initial) {
+        return res.status(404).json({ error: 'Download job not found.' });
+      }
+      return res.json(initial);
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    if (!initial) {
+      res.write(`data: ${JSON.stringify({ status: 'not_found', jobId })}\n\n`);
+      return res.end();
+    }
+
+    const sendEvent = (snap: any) => {
+      try {
+        res.write(`data: ${JSON.stringify(snap)}\n\n`);
+      } catch {
+        // socket closed
+      }
+    };
+
+    const unsubscribe = subscribeDownloadJob(jobId, (snap) => {
+      sendEvent(snap);
+      if (snap.status === 'completed' || snap.status === 'failed') {
+        setTimeout(() => {
+          unsubscribe();
+          try {
+            res.end();
+          } catch {}
+        }, 400);
+      }
+    });
+
+    req.on('close', () => {
+      unsubscribe();
+    });
+  });
+
+  // SSRF-safe MediaFire direct binary pipe straight to Chrome's native download manager
+  app.get('/api/downloads/mediafire-stream', downloadLimiter, async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    const jobId = typeof req.query.jobId === 'string' ? req.query.jobId : '';
+    const rawFileName =
+      typeof req.query.fileName === 'string' ? req.query.fileName : 'download.apk';
+    const safeFileName =
+      path.basename(rawFileName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'download.apk';
+
+    const parsed = isValidMediaFireHost(rawUrl);
+    if (!parsed) {
+      if (jobId) failDownloadJob(jobId, 'Blocked invalid or non-MediaFire URL.');
+      return res.status(400).json({ error: 'Only valid MediaFire URLs can be streamed.' });
+    }
+
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        redirect: 'follow',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 BrotherStoreDownloadStream/1.0',
+        },
+      });
+      const finalHost = isValidMediaFireHost(upstream.url || parsed.toString());
+      if (!finalHost) {
+        if (jobId) failDownloadJob(jobId, 'Upstream redirected outside allowed hosts.');
+        return res.status(403).json({ error: 'Redirect target not permitted.' });
+      }
+      const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!upstream.ok || !upstream.body || ct.includes('text/html')) {
+        if (jobId) failDownloadJob(jobId, 'MediaFire did not provide a direct binary stream.');
+        return res.redirect(302, parsed.toString());
+      }
+
+      const contentLength =
+        parseInt(upstream.headers.get('content-length') || '0', 10) || 0;
+      res.setHeader(
+        'Content-Type',
+        ct || 'application/vnd.android.package-archive'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safeFileName}"`
+      );
+      if (contentLength > 0) {
+        res.setHeader('Content-Length', String(contentLength));
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const reader = upstream.body.getReader();
+      let clientClosed = false;
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          clientClosed = true;
+          reader.cancel().catch(() => {});
+          if (jobId) failDownloadJob(jobId, 'Download cancelled or connection closed.');
+        }
+      });
+
+      while (!clientClosed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          res.write(Buffer.from(value));
+          if (jobId) updateDownloadJobProgress(jobId, value.byteLength, contentLength);
+        }
+      }
+
+      if (!clientClosed) {
+        res.end();
+        if (jobId) completeDownloadJob(jobId);
+      }
+    } catch (error: any) {
+      if (jobId) failDownloadJob(jobId, error?.message || 'MediaFire stream failed.');
+      if (!res.headersSent) {
+        res.status(502).json({ error: error?.message || 'MediaFire stream error.' });
+      } else {
+        try {
+          res.end();
+        } catch {}
+      }
+    }
+  });
 
   // Public DMCA / Copyright Takedown & Security Report Submission
   app.post('/api/takedowns', takedownLimiter, async (req, res) => {
@@ -785,8 +1077,14 @@ async function startServer() {
         fs.writeFileSync(fullPath, fallbackBuf);
       }
 
-      const fileBuf = fs.readFileSync(fullPath);
-      const sha256 = crypto.createHash('sha256').update(fileBuf).digest('hex');
+      const stat = fs.statSync(fullPath);
+      const jobId =
+        typeof req.query.jobId === 'string' ? req.query.jobId.trim() : '';
+
+      const hash = crypto.createHash('sha256');
+      const preRead = fs.readFileSync(fullPath);
+      hash.update(preRead);
+      const sha256 = hash.digest('hex');
 
       res.setHeader(
         'Content-Type',
@@ -796,10 +1094,38 @@ async function startServer() {
         'Content-Disposition',
         `attachment; filename="${payload.fileName}"`
       );
-      res.setHeader('Content-Length', fileBuf.length.toString());
+      res.setHeader('Content-Length', stat.size.toString());
       res.setHeader('X-Content-SHA256', sha256);
       res.setHeader('Cache-Control', 'private, no-store');
-      res.send(fileBuf);
+
+      // Stream in chunks directly to Chrome's native download manager with real byte tracking
+      const readStream = fs.createReadStream(fullPath, { highWaterMark: 32 * 1024 });
+      let ended = false;
+      res.on('close', () => {
+        if (!ended && !res.writableEnded) {
+          readStream.destroy();
+          if (jobId) failDownloadJob(jobId, 'Download cancelled before completion.');
+        }
+      });
+      readStream.on('data', (chunk) => {
+        if (jobId) {
+          updateDownloadJobProgress(jobId, Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk), stat.size);
+        }
+      });
+      readStream.on('end', () => {
+        ended = true;
+        if (jobId) completeDownloadJob(jobId);
+      });
+      readStream.on('error', (err) => {
+        ended = true;
+        if (jobId) failDownloadJob(jobId, err.message || 'Stream read failed.');
+        if (!res.headersSent) {
+          res.status(500).json({ error: err.message });
+        } else {
+          res.end();
+        }
+      });
+      readStream.pipe(res);
     } catch (error: any) {
       res.status(500).json({
         error: error.message || 'Failed to stream package from private vault.',
@@ -1107,7 +1433,8 @@ async function startServer() {
     }
   );
 
-  // Media File Upload (Images & Video) for Admin App Publishing
+  // Persistent Media File Upload (Images & Video) for Admin App Publishing
+  // Priority: S3/R2/Supabase Object Storage -> PostgreSQL media_assets -> Local ephemeral fallback
   app.post(
     '/api/admin/upload-media',
     requireAuth,
@@ -1118,33 +1445,22 @@ async function startServer() {
           return res.status(400).json({ error: 'Missing media data.' });
         }
 
-        const matches = dataBase64.match(/^data:([A-Za-z-+\/0-9]+);base64,(.+)$/);
-        const base64Clean = matches ? matches[2] : dataBase64;
-        const buffer = Buffer.from(base64Clean, 'base64');
-
-        if (buffer.length > 50 * 1024 * 1024) {
-          return res.status(400).json({ error: 'File size exceeds 50MB limit.' });
-        }
-
-        const ext = path.extname(filename || '').toLowerCase() || (mediaType === 'video' ? '.mp4' : '.png');
-        const cleanName = path.basename(filename || 'media', ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30);
-        const uniqueName = `${cleanName}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
-        const targetDir = path.join(process.cwd(), 'public', 'uploads');
-        if (!fs.existsSync(targetDir)) {
-          fs.mkdirSync(targetDir, { recursive: true });
-        }
-        const filePath = path.join(targetDir, uniqueName);
-        fs.writeFileSync(filePath, buffer);
-
-        const publicUrl = `/uploads/${uniqueName}`;
-        res.json({
-          url: publicUrl,
-          filename: uniqueName,
-          size: buffer.length,
-          mediaType: mediaType || (ext === '.mp4' || ext === '.webm' ? 'video' : 'image'),
+        const saved = await saveUploadedMedia({
+          filename: typeof filename === 'string' ? filename : undefined,
+          dataBase64,
+          mediaType: typeof mediaType === 'string' ? mediaType : undefined,
+          createdBy: req.adminRecord?.email || 'admin',
         });
+
+        res.json(saved);
       } catch (err: any) {
-        res.status(500).json({ error: err.message || 'Media upload failed.' });
+        const msg = err?.message || 'Media upload failed.';
+        const isValidation =
+          msg.includes('Unsupported file type') ||
+          msg.includes('exceeds') ||
+          msg.includes('does not match') ||
+          msg.includes('Empty media');
+        res.status(isValidation ? 400 : 500).json({ error: msg });
       }
     }
   );
@@ -1220,7 +1536,7 @@ async function startServer() {
           iconKey:
             body.iconKey ||
             body.iconUrl ||
-            '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+            '/images/catalog/speedx_hero_showcase_1791544227504.jpg',
           bannerKey:
             body.bannerKey ||
             screenshotUrls[0] ||
@@ -1350,6 +1666,163 @@ async function startServer() {
       }
     }
   );
+
+  // ==========================================
+  // ADMIN PERSISTENCE STATUS, BACKUPS, TRASH & BIP/VIP USER MANAGEMENT
+  // ==========================================
+  app.get('/api/admin/persistence-status', requireAuth, async (_req, res) => {
+    try {
+      const [pgHealth, cmsStatus] = await Promise.all([
+        getPostgresHealth(true),
+        getGitCmsStatus(),
+      ]);
+      res.json({
+        postgres: pgHealth,
+        mediaStorage: getMediaStorageMode(),
+        cmsStatus,
+        firebaseProjectId: 'eternal-pattern-bmzf6',
+        firestoreDatabaseId: 'ai-studio-daaf9aa6-5653-4873-a887-8dfd50f3de95',
+        storageBucket: 'eternal-pattern-bmzf6.firebasestorage.app',
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to inspect persistence status.' });
+    }
+  });
+
+  app.get('/api/admin/backup/export', requireAuth, async (_req, res) => {
+    try {
+      const backup = await exportFullCatalogBackup();
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="brother-store-backup-${new Date().toISOString().slice(0, 10)}.json"`
+      );
+      res.json(backup);
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to export backup.' });
+    }
+  });
+
+  app.post('/api/admin/backup/import', requireAuth, adminMutationLimiter, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body || {};
+      const result = await importCatalogBackupMerge(
+        body,
+        req.adminRecord?.email || 'admin@speedx.store'
+      );
+      await recordAuditLog({
+        adminId: req.adminRecord?.id,
+        adminEmail: req.adminRecord?.email || 'admin@speedx.store',
+        action: 'BACKUP_IMPORT_MERGE',
+        entityType: 'system',
+        entityId: 'catalog',
+        details: `Imported backup safely (merge-only): added ${result.addedApps} apps, updated ${result.updatedApps} apps, added ${result.addedReleases} releases`,
+        ipHash: req.clientIpHash,
+      });
+      res.json({ success: true, ...result });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || 'Invalid backup payload.' });
+    }
+  });
+
+  app.get('/api/admin/apps/trash', requireAuth, async (_req, res) => {
+    try {
+      const items = await listTrashedApps();
+      res.json({ items });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to load trash.' });
+    }
+  });
+
+  app.post('/api/admin/apps/trash/:id/restore', requireAuth, adminMutationLimiter, async (req: AuthRequest, res) => {
+    try {
+      const appId = Number(req.params.id);
+      const result = await restoreTrashedApp(
+        appId,
+        req.adminRecord?.email || 'admin@speedx.store'
+      );
+      if (!result) {
+        return res.status(404).json({ error: 'Trashed app not found.' });
+      }
+      await recordAuditLog({
+        adminId: req.adminRecord?.id,
+        adminEmail: req.adminRecord?.email || 'admin@speedx.store',
+        action: 'APP_RESTORE',
+        entityType: 'app',
+        entityId: String(appId),
+        details: `Restored application ${result.app.name} from Trash`,
+        ipHash: req.clientIpHash,
+      });
+      res.json({ restored: true, app: result.app });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to restore app.' });
+    }
+  });
+
+  app.delete('/api/admin/apps/trash/:id', requireAuth, adminMutationLimiter, async (req: AuthRequest, res) => {
+    try {
+      const appId = Number(req.params.id);
+      const result = await permanentlyDeleteTrashedApp(
+        appId,
+        req.adminRecord?.email || 'admin@speedx.store'
+      );
+      if (!result) {
+        return res.status(404).json({ error: 'Trashed app not found.' });
+      }
+      await recordAuditLog({
+        adminId: req.adminRecord?.id,
+        adminEmail: req.adminRecord?.email || 'admin@speedx.store',
+        action: 'APP_PURGE_PERMANENT',
+        entityType: 'app',
+        entityId: String(appId),
+        details: `Permanently purged application ${result.app.name} from Trash`,
+        ipHash: req.clientIpHash,
+      });
+      res.json({ purged: true, app: result.app });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to permanently delete app.' });
+    }
+  });
+
+  app.get('/api/admin/users', requireAuth, async (_req, res) => {
+    try {
+      const users = await listPublicUsersForAdmin();
+      res.json({ users });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to load users.' });
+    }
+  });
+
+  app.patch('/api/admin/users/premium', requireAuth, adminMutationLimiter, async (req: AuthRequest, res) => {
+    try {
+      const { email, action, plan } = req.body || {};
+      if (!email || typeof email !== 'string' || !email.includes('@')) {
+        return res.status(400).json({ error: 'Valid user email is required.' });
+      }
+      if (action !== 'activate' && action !== 'deactivate') {
+        return res.status(400).json({ error: 'Action must be "activate" or "deactivate".' });
+      }
+      const validPlan: '7d' | '30d' | '365d' =
+        plan === '7d' || plan === '365d' ? plan : '30d';
+      const updated = await adminSetUserPremiumStatus({
+        email,
+        action,
+        plan: validPlan,
+        adminEmail: req.adminRecord?.email || 'admin@speedx.store',
+      });
+      await recordAuditLog({
+        adminId: req.adminRecord?.id,
+        adminEmail: req.adminRecord?.email || 'admin@speedx.store',
+        action: action === 'activate' ? 'VIP_ADMIN_ACTIVATE' : 'VIP_ADMIN_DEACTIVATE',
+        entityType: 'user',
+        entityId: updated?.email || email,
+        details: `Admin ${action}d VIP status for ${email}${action === 'activate' ? ` (${validPlan})` : ''}`,
+        ipHash: req.clientIpHash,
+      });
+      res.json({ success: true, user: updated });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || 'Failed to update VIP status.' });
+    }
+  });
 
   app.post(
     '/api/admin/categories',
@@ -1784,10 +2257,10 @@ async function startServer() {
     }
   });
 
-  // VIP Premium Subscription Activation
+  // VIP Premium Subscription Activation — Locked against unverified client self-activation!
+  // Users must redeem an admin-issued Promo Code (/api/pro/promo-codes/redeem) or be activated by Admin (/api/admin/users/premium).
   app.post('/api/users/premium/subscribe', async (req, res) => {
     try {
-      await ensureDatabaseSeeded();
       const authHeader = req.headers.authorization || '';
       const rawBearer = authHeader.startsWith('Bearer ')
         ? authHeader.slice(7).trim()
@@ -1796,13 +2269,12 @@ async function startServer() {
       if (!verified) {
         return res.status(401).json({ error: 'Please sign in to activate VIP Premium.' });
       }
-
-      const { plan } = req.body || {};
-      const validPlan = plan === '7d' || plan === '365d' ? plan : '30d';
-      const result = await updateUserPremiumSubscription(verified.email, validPlan);
-      res.json(result);
+      return res.status(403).json({
+        error:
+          'Direct self-activation is disabled for security. Please submit your payment request and redeem the admin-issued Promo Code on the Pro Activation page.',
+      });
     } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Failed to activate premium subscription.' });
+      res.status(500).json({ error: error.message || 'Request failed.' });
     }
   });
 
@@ -1810,19 +2282,49 @@ async function startServer() {
   // VIP DEPOSIT REQUESTS, PROMO CODES & PRO MESSAGING APIS
   // ==========================================
   const VIP_REQUESTS_FILE = path.join(process.cwd(), 'data', 'vip_requests.json');
+  let vipRequestsCache: any[] | null = null;
+  let promoCodesCache: PromoCodeRecord[] | null = null;
+  let proMessagesCache: ProMessageRecord[] | null = null;
+  let paymentMethodsCache: any[] | null = null;
+
+  const hydrateKvCachesFromPostgres = async () => {
+    try {
+      const [vipPg, promoPg, msgPg, payPg] = await Promise.all([
+        pgGetKv<any[]>('vip_requests_v1'),
+        pgGetKv<PromoCodeRecord[]>('promo_codes_v1'),
+        pgGetKv<ProMessageRecord[]>('pro_messages_v1'),
+        pgGetKv<any[]>('payment_methods_v1'),
+      ]);
+      if (Array.isArray(vipPg)) vipRequestsCache = vipPg;
+      if (Array.isArray(promoPg)) promoCodesCache = promoPg;
+      if (Array.isArray(msgPg)) proMessagesCache = msgPg;
+      if (Array.isArray(payPg) && payPg.length > 0) paymentMethodsCache = payPg;
+    } catch (err: any) {
+      console.warn('KV cache hydration warning:', err?.message || err);
+    }
+  };
+  void hydrateKvCachesFromPostgres();
+
   const getVipRequests = (): any[] => {
+    if (vipRequestsCache !== null) return vipRequestsCache;
     try {
       if (fs.existsSync(VIP_REQUESTS_FILE)) {
-        return JSON.parse(fs.readFileSync(VIP_REQUESTS_FILE, 'utf-8'));
+        const parsed = JSON.parse(fs.readFileSync(VIP_REQUESTS_FILE, 'utf-8'));
+        if (Array.isArray(parsed)) {
+          vipRequestsCache = parsed;
+          return parsed;
+        }
       }
     } catch {}
     return [];
   };
   const saveVipRequests = (reqs: any[]) => {
+    vipRequestsCache = reqs;
+    pgSetKv('vip_requests_v1', reqs).catch(() => {});
     try {
       fs.writeFileSync(VIP_REQUESTS_FILE, JSON.stringify(reqs, null, 2), 'utf-8');
     } catch (e) {
-      console.error('Failed to save VIP requests:', e);
+      console.error('Failed to save VIP requests locally:', e);
     }
   };
 
@@ -1857,19 +2359,25 @@ async function startServer() {
     return 'active';
   };
   const getPromoCodes = (): PromoCodeRecord[] => {
+    if (promoCodesCache !== null) return promoCodesCache;
     try {
       if (fs.existsSync(PROMO_CODES_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(PROMO_CODES_FILE, 'utf-8'));
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          promoCodesCache = parsed;
+          return parsed;
+        }
       }
     } catch {}
     return [];
   };
   const savePromoCodes = (codes: PromoCodeRecord[]) => {
+    promoCodesCache = codes;
+    pgSetKv('promo_codes_v1', codes).catch(() => {});
     try {
       fs.writeFileSync(PROMO_CODES_FILE, JSON.stringify(codes, null, 2), 'utf-8');
     } catch (e) {
-      console.error('Failed to save promo codes:', e);
+      console.error('Failed to save promo codes locally:', e);
     }
   };
   const generateUniquePromoCode = (
@@ -1908,19 +2416,25 @@ async function startServer() {
     createdAt: string;
   }
   const getProMessages = (): ProMessageRecord[] => {
+    if (proMessagesCache !== null) return proMessagesCache;
     try {
       if (fs.existsSync(PRO_MESSAGES_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(PRO_MESSAGES_FILE, 'utf-8'));
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          proMessagesCache = parsed;
+          return parsed;
+        }
       }
     } catch {}
     return [];
   };
   const saveProMessages = (msgs: ProMessageRecord[]) => {
+    proMessagesCache = msgs;
+    pgSetKv('pro_messages_v1', msgs).catch(() => {});
     try {
       fs.writeFileSync(PRO_MESSAGES_FILE, JSON.stringify(msgs, null, 2), 'utf-8');
     } catch (e) {
-      console.error('Failed to save pro messages:', e);
+      console.error('Failed to save pro messages locally:', e);
     }
   };
 
@@ -2028,12 +2542,18 @@ async function startServer() {
   ];
 
   const getPaymentMethods = (): any[] => {
+    if (paymentMethodsCache !== null) return paymentMethodsCache;
     try {
       if (fs.existsSync(PAYMENT_METHODS_FILE)) {
-        return JSON.parse(fs.readFileSync(PAYMENT_METHODS_FILE, 'utf-8'));
+        const parsed = JSON.parse(fs.readFileSync(PAYMENT_METHODS_FILE, 'utf-8'));
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          paymentMethodsCache = parsed;
+          return parsed;
+        }
       }
     } catch {}
     const defaults = getDefaultPaymentMethods();
+    paymentMethodsCache = defaults;
     try {
       fs.writeFileSync(PAYMENT_METHODS_FILE, JSON.stringify(defaults, null, 2), 'utf-8');
     } catch {}
@@ -2041,10 +2561,12 @@ async function startServer() {
   };
 
   const savePaymentMethods = (methods: any[]) => {
+    paymentMethodsCache = methods;
+    pgSetKv('payment_methods_v1', methods).catch(() => {});
     try {
       fs.writeFileSync(PAYMENT_METHODS_FILE, JSON.stringify(methods, null, 2), 'utf-8');
     } catch (e) {
-      console.error('Failed to save payment methods:', e);
+      console.error('Failed to save payment methods locally:', e);
     }
   };
 
@@ -3118,6 +3640,34 @@ async function startServer() {
       } catch (error: any) {
         res.status(500).json({
           error: error.message || 'Failed to update Monetag ad configuration.',
+        });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/releases/:id/download-url',
+    requireAuth,
+    adminMutationLimiter,
+    async (req: AuthRequest, res) => {
+      try {
+        const releaseId = Number(req.params.id);
+        if (!Number.isFinite(releaseId) || releaseId <= 0) {
+          return res.status(400).json({ error: 'Valid release ID is required.' });
+        }
+        const url =
+          typeof req.body?.externalDownloadUrl === 'string'
+            ? req.body.externalDownloadUrl.trim()
+            : '';
+        const result = await updateReleaseDownloadUrl(
+          releaseId,
+          url,
+          req.adminRecord?.email || 'admin@brother.store'
+        );
+        res.json(result);
+      } catch (error: any) {
+        res.status(400).json({
+          error: error.message || 'Failed to update release download URL.',
         });
       }
     }

@@ -37,7 +37,7 @@ export const GoogleAdSense: React.FC<GoogleAdSenseProps> = ({
     lang,
     adSettings,
     currentPath,
-    publicUser,
+    shouldShowAds,
     setPremiumModalOpen,
     setSupportModalOpen,
   } = useApp();
@@ -65,11 +65,15 @@ export const GoogleAdSense: React.FC<GoogleAdSenseProps> = ({
   );
 
   useEffect(() => {
-    if (isAdminRoute || !adSettings?.enabled || publicUser?.isPremium) return;
+    const scriptId = 'google-adsense-sdk';
+    if (!shouldShowAds || isAdminRoute) {
+      const existing = document.getElementById(scriptId);
+      if (existing) existing.remove();
+      return;
+    }
     if (!isRealConfigured) return;
 
     try {
-      const scriptId = 'google-adsense-sdk';
       if (!document.getElementById(scriptId)) {
         const s = document.createElement('script');
         s.id = scriptId;
@@ -87,9 +91,9 @@ export const GoogleAdSense: React.FC<GoogleAdSenseProps> = ({
     } catch {
       setAdError(true);
     }
-  }, [isRealConfigured, publisherId, slotId, isAdminRoute, adSettings?.enabled, publicUser?.isPremium]);
+  }, [isRealConfigured, publisherId, slotId, isAdminRoute, shouldShowAds]);
 
-  if (isAdminRoute || !adSettings?.enabled || publicUser?.isPremium) {
+  if (!shouldShowAds || isAdminRoute) {
     return null;
   }
 

@@ -83,44 +83,7 @@
       })();
     </script>
 
-    <!-- Start.io Web Video Ad SDK Loader (Guarded: strictly never loads in Admin Console) -->
-    <script>
-      (function() {
-        var p = window.location.pathname;
-        if (!p.startsWith('/admin') && !p.startsWith('/brother-control-portal')) {
-          var startIoId = '209591447';
-          try {
-            var stored = localStorage.getItem('brother_store_ad_settings');
-            if (stored) {
-              var parsed = JSON.parse(stored);
-              if (parsed && parsed.startIoAppId) startIoId = parsed.startIoAppId;
-            }
-          } catch(e) {}
-          if (startIoId) {
-            window.startioAppId = startIoId;
-            var st = document.createElement('script');
-            st.src = 'https://cdn.start.io/web/sdk.js';
-            st.async = true;
-            st.setAttribute('data-app-id', startIoId);
-            document.head.appendChild(st);
-          }
-        }
-      })();
-    </script>
-    <!-- Monetag Ad Network (Zone 12087963 + Service Worker /sw.js Zone 12087953) -->
-    <script>
-      (function() {
-        var p = window.location.pathname || '';
-        if (!p.startsWith('/admin') && !p.startsWith('/brother-control-portal') && !p.startsWith('/secure-admin-portal')) {
-          (function(s){s.dataset.zone='12087963',s.src='https://al5sm.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')));
-          if ('serviceWorker' in navigator) {
-            window.addEventListener('load', function() {
-              navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function() {});
-            });
-          }
-        }
-      })();
-    </script>
+    <!-- Ad SDKs (Start.io, Monetag, Adsterra) and /sw.js are strictly loaded inside React's centralized shouldShowAds gate (GamingEffectsAndAds.tsx) only after verifying the user is NOT an active VIP subscriber. -->
   </head>
   <body class="bg-[#0B0F17] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
     <div id="root"></div>

@@ -332,7 +332,7 @@ export const AiAssistantModal: React.FC = () => {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [chatMode, setChatMode] = useState<ChatModelMode>('hydrogen');
-  const [useSearch, setUseSearch] = useState<boolean>(true);
+  const [useSearch, setUseSearch] = useState<boolean>(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [completedMessageIds, setCompletedMessageIds] = useState<Record<string, boolean>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -404,26 +404,103 @@ Ask me anything in Bengali, English, Hindi, Arabic, or any language:
 
 Tap a quick prompt below or type your message!`;
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-msg',
-      role: 'model',
-      text: lang === 'bn' ? initialGreetingBn : initialGreetingEn,
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      animateTypewriter: true,
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [showSuggestionPopup, setShowSuggestionPopup] = useState(false);
+  const [suggestionBatchIdx, setSuggestionBatchIdx] = useState(0);
+  const suggestionDismissedRef = useRef(false);
 
-  const [quickPrompts, setQuickPrompts] = useState<string[]>([
-    'আজকের প্রযুক্তি বিশ্বের প্রধান খবরগুলো কি?',
-    'কিভাবে এই স্টোর থেকে নিরাপদে APK ডাউনলোড করবো?',
-    'ভিআইপি প্রো (VIP Pro) কিভাবে অ্যাক্টিভ করবো?',
-    'একটি সুন্দর বাংলা ও ইংরেজি ইমেইল লিখে দাও',
-    'XAPK বা Split APK ফোনে কিভাবে ইনস্টল করতে হয়?',
-  ]);
+  const suggestionBatchesEn = [
+    [
+      'What are the latest apps?',
+      'Which apps were recently updated?',
+      'How do I download an app?',
+    ],
+    [
+      'Which Android version is supported?',
+      'How do I verify an APK checksum?',
+      'Is my active download progressing?',
+    ],
+  ];
+
+  const suggestionBatchesBn = [
+    [
+      'সর্বশেষ অ্যাপগুলো কী কী?',
+      'কোন অ্যাপগুলো সম্প্রতি আপডেট হয়েছে?',
+      'কিভাবে অ্যাপ ডাউনলোড করবো?',
+    ],
+    [
+      'কোন Android ভার্সন সাপোর্ট করে?',
+      'APK হ্যাশ কিভাবে যাচাই করবো?',
+      'আমার ডাউনলোডের অবস্থা কী?',
+    ],
+  ];
+
+  const activeSuggestions =
+    (lang === 'bn' ? suggestionBatchesBn : suggestionBatchesEn)[
+      suggestionBatchIdx % 2
+    ];
+
+  const [quickPrompts, setQuickPrompts] = useState<string[]>(
+    lang === 'bn'
+      ? [
+          'সর্বশেষ অ্যাপগুলো কী কী?',
+          'কোন অ্যাপগুলো সম্প্রতি আপডেট হয়েছে?',
+          'কিভাবে অ্যাপ ডাউনলোড করবো?',
+          'XAPK বা Split APK কিভাবে ইনস্টল করবো?',
+        ]
+      : [
+          'What are the latest apps?',
+          'Which apps were recently updated?',
+          'How do I download an app?',
+          'How do I install Split XAPK files?',
+        ]
+  );
+
+  // Occasional subtle auto-dismissing suggestion popup above floating AI button
+  useEffect(() => {
+    let hideTimer: number | null = null;
+    const isAdminPage =
+      currentPath.startsWith('/admin') ||
+      currentPath.startsWith('/brother-control-portal') ||
+      currentPath.startsWith('/secure-admin-portal');
+
+    if (isOpen || isAdminPage || suggestionDismissedRef.current) {
+      setShowSuggestionPopup(false);
+      return;
+    }
+
+    const showTimer = window.setTimeout(() => {
+      const dl = (window as any).__brotherActiveDownload;
+      if (suggestionDismissedRef.current || dl?.status === 'downloading') return;
+      setShowSuggestionPopup(true);
+      hideTimer = window.setTimeout(() => {
+        setShowSuggestionPopup(false);
+      }, 9000);
+    }, 12000);
+
+    const repeatTimer = window.setInterval(() => {
+      const dl = (window as any).__brotherActiveDownload;
+      if (
+        suggestionDismissedRef.current ||
+        isOpen ||
+        dl?.status === 'downloading'
+      ) {
+        return;
+      }
+      setSuggestionBatchIdx((b) => b + 1);
+      setShowSuggestionPopup(true);
+      if (hideTimer) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        setShowSuggestionPopup(false);
+      }, 9000);
+    }, 65000);
+
+    return () => {
+      window.clearTimeout(showTimer);
+      window.clearInterval(repeatTimer);
+      if (hideTimer) window.clearTimeout(hideTimer);
+    };
+  }, [isOpen, currentPath]);
 
   // Cleanup all active WebSockets / mic streams cleanly
   const stopAllLiveAudio = useCallback(() => {
@@ -566,6 +643,11 @@ Tap a quick prompt below or type your message!`;
             text: m.text,
           }));
 
+        const activeDownload =
+          typeof window !== 'undefined'
+            ? (window as any).__brotherActiveDownload || undefined
+            : undefined;
+
         const res = await fetch('/api/ai/agent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -575,6 +657,7 @@ Tap a quick prompt below or type your message!`;
             lang,
             mode: chatMode,
             useSearch,
+            activeDownload,
           }),
         });
 
@@ -649,20 +732,8 @@ Tap a quick prompt below or type your message!`;
   };
 
   const handleResetChat = () => {
-    const resetId = `welcome-${Date.now()}`;
     setCompletedMessageIds({});
-    setMessages([
-      {
-        id: resetId,
-        role: 'model',
-        text: lang === 'bn' ? initialGreetingBn : initialGreetingEn,
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        animateTypewriter: true,
-      },
-    ]);
+    setMessages([]);
   };
 
   // --- Inline Mic Dictation straight into Chat Input (gemini-3.5-transcribe-live) ---
@@ -1081,11 +1152,71 @@ Tap a quick prompt below or type your message!`;
 
   return (
     <>
-      {/* Floating Bottom-Right Google Gemini AI Button */}
-      <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2">
+      {/* Floating Bottom-Right Google Gemini AI Button + Occasional Subtle Suggestions */}
+      <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
+        <AnimatePresence>
+          {showSuggestionPopup && !isOpen && (
+            <motion.div
+              key="ai-suggestion-popup"
+              initial={{ opacity: 0, y: 10, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: 0.18, ease: EASE_4K }}
+              className={`w-[260px] rounded-2xl border p-3 shadow-2xl space-y-2 ${
+                isDark
+                  ? 'bg-[#0B1220]/96 border-emerald-500/30 text-slate-100 backdrop-blur-md'
+                  : 'bg-white/96 border-slate-200 text-slate-900 backdrop-blur-md'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold flex items-center gap-1.5 text-emerald-400">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'bn' ? 'সাহায্য লাগবে?' : 'Need help?'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    suggestionDismissedRef.current = true;
+                    setShowSuggestionPopup(false);
+                  }}
+                  aria-label="Dismiss suggestions"
+                  className="p-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {activeSuggestions.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => {
+                      setShowSuggestionPopup(false);
+                      setIsOpen(true);
+                      handleSendPrompt(q);
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] transition-colors cursor-pointer ${
+                      isDark
+                        ? 'bg-white/5 hover:bg-emerald-500/15 border-white/10 hover:border-emerald-500/40 text-slate-200'
+                        : 'bg-slate-50 hover:bg-emerald-50 border-slate-200 hover:border-emerald-400 text-slate-700'
+                    }`}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <button
           type="button"
-          onClick={() => setIsOpen((prev) => !prev)}
+          onClick={() => {
+            setShowSuggestionPopup(false);
+            setIsOpen((prev) => !prev);
+          }}
           className="group relative flex items-center gap-2 px-3.5 py-2 rounded-full brand-gradient-bg text-slate-950 font-bold text-xs shadow-xl shadow-emerald-500/25 border border-white/40 cursor-pointer btn-stylish-press"
           aria-label="Open Google Gemini AI Assistant"
         >
@@ -1323,6 +1454,31 @@ Tap a quick prompt below or type your message!`;
 
                   {/* Messages Stream */}
                   <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {messages.length === 0 && !loading && (
+                      <div
+                        className={`h-full min-h-[200px] flex flex-col items-center justify-center text-center p-6 rounded-2xl border space-y-3 ${
+                          isDark
+                            ? 'bg-[#0C1424]/70 border-slate-800 text-slate-300'
+                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <div className="w-11 h-11 rounded-2xl brand-gradient-bg flex items-center justify-center text-slate-950 shadow-md">
+                          <Sparkles className="w-5 h-5" />
+                        </div>
+                        <div className="space-y-1 max-w-sm">
+                          <h4 className="text-sm font-bold font-display">
+                            {lang === 'bn'
+                              ? 'Brother Store RK এআই অ্যাসিস্ট্যান্ট'
+                              : 'Brother Store RK Assistant'}
+                          </h4>
+                          <p className="text-xs text-slate-400 leading-relaxed">
+                            {lang === 'bn'
+                              ? 'বাংলা, ইংরেজি বা বাংলিশে অ্যাপের ভার্সন, সাইজ, আপডেট বা ডাউনলোড লিংক সম্পর্কে প্রশ্ন করুন।'
+                              : 'Ask in English, Bengali, or Banglish about available apps, versions, sizes, updates, or download instructions.'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     {messages.map((msg) => {
                       const shouldAnimate =
                         msg.role === 'model' &&

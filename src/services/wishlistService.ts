@@ -4,6 +4,11 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase.ts';
 
@@ -23,6 +28,27 @@ export interface WishlistItem {
 }
 
 const LOCAL_STORAGE_KEY = 'brother_store_wishlist_v1';
+const WISHLIST_READ_LIMIT = 50;
+
+function sanitizeWishlistPayload(item: WishlistItem, userId: string) {
+  const payload: Record<string, any> = {
+    appSlug: String(item.appSlug || '').slice(0, 128),
+    name: String(item.name || '').slice(0, 160),
+    userId: String(userId).slice(0, 128),
+    addedAt: String(item.addedAt || new Date().toISOString()).slice(0, 40),
+  };
+  if (typeof item.appId === 'number' && Number.isFinite(item.appId)) payload.appId = item.appId;
+  if (item.nameBn !== undefined) payload.nameBn = item.nameBn ? String(item.nameBn).slice(0, 160) : null;
+  if (item.packageName) payload.packageName = String(item.packageName).slice(0, 160);
+  if (item.iconUrl) payload.iconUrl = String(item.iconUrl).slice(0, 500);
+  if (item.appType === 'app' || item.appType === 'game') payload.appType = item.appType;
+  if (item.shortDescription !== undefined) {
+    payload.shortDescription = item.shortDescription ? String(item.shortDescription).slice(0, 400) : null;
+  }
+  if (item.versionName) payload.versionName = String(item.versionName).slice(0, 40);
+  if (item.packageFormat) payload.packageFormat = String(item.packageFormat).slice(0, 32);
+  return payload;
+}
 
 function getLocalWishlist(): WishlistItem[] {
   if (typeof window === 'undefined') return [];
@@ -46,19 +72,24 @@ function saveLocalWishlist(items: WishlistItem[]): void {
 }
 
 /**
- * Fetch wishlist: reads from Firestore if userId is provided, else from localStorage.
+ * Fetch wishlist: bounded query (limit 50) filtered by owner UID to match security rules & save reads.
  */
 export async function getWishlist(userId?: string | null): Promise<WishlistItem[]> {
   if (userId) {
     try {
       const colRef = collection(db, 'users', userId, 'wishlist');
-      const snap = await getDocs(colRef);
+      const q = query(
+        colRef,
+        where('userId', '==', userId),
+        orderBy('addedAt', 'desc'),
+        limit(WISHLIST_READ_LIMIT)
+      );
+      const snap = await getDocs(q);
       const items: WishlistItem[] = [];
       snap.forEach((d) => {
         const data = d.data() as WishlistItem;
         items.push({ ...data, appSlug: data.appSlug || d.id });
       });
-      // Also cache to localStorage for offline access
       if (items.length > 0) {
         saveLocalWishlist(items);
       }
@@ -72,7 +103,7 @@ export async function getWishlist(userId?: string | null): Promise<WishlistItem[
 }
 
 /**
- * Add an app to the wishlist: persists to Firestore if authenticated, else localStorage.
+ * Add an app to the wishlist: persists sanitized record to Firestore if authenticated, else localStorage.
  */
 export async function addToWishlist(
   item: WishlistItem,
@@ -89,11 +120,7 @@ export async function addToWishlist(
   if (userId) {
     try {
       const docRef = doc(db, 'users', userId, 'wishlist', item.appSlug);
-      await setDoc(docRef, {
-        ...item,
-        userId,
-        addedAt: item.addedAt || new Date().toISOString(),
-      });
+      await setDoc(docRef, sanitizeWishlistPayload(item, userId));
     } catch (err) {
       console.warn('Failed to sync added wishlist item to Firestore:', err);
     }
@@ -126,7 +153,7 @@ export async function removeFromWishlist(
 }
 
 /**
- * Sync all local wishlist items to Firestore upon user authentication.
+ * Sync missing local wishlist items to Firestore using a single atomic writeBatch.
  */
 export async function syncLocalWishlistToFirestore(userId: string): Promise<WishlistItem[]> {
   const localItems = getLocalWishlist();
@@ -135,29 +162,27 @@ export async function syncLocalWishlistToFirestore(userId: string): Promise<Wish
     const map = new Map<string, WishlistItem>();
 
     firestoreItems.forEach((item) => map.set(item.appSlug, item));
+    const missingLocal: WishlistItem[] = [];
+
     localItems.forEach((item) => {
       if (!map.has(item.appSlug)) {
-        map.set(item.appSlug, { ...item, userId });
+        const owned = { ...item, userId };
+        map.set(item.appSlug, owned);
+        missingLocal.push(owned);
       }
     });
 
-    const merged = Array.from(map.values());
+    const merged = Array.from(map.values()).slice(0, WISHLIST_READ_LIMIT);
 
-    // Write any missing local items to Firestore
-    await Promise.all(
-      localItems.map(async (item) => {
+    // Only write items missing remotely, using batched atomic commit
+    if (missingLocal.length > 0) {
+      const batch = writeBatch(db);
+      missingLocal.slice(0, 450).forEach((item) => {
         const docRef = doc(db, 'users', userId, 'wishlist', item.appSlug);
-        await setDoc(
-          docRef,
-          {
-            ...item,
-            userId,
-            addedAt: item.addedAt || new Date().toISOString(),
-          },
-          { merge: true }
-        );
-      })
-    );
+        batch.set(docRef, sanitizeWishlistPayload(item, userId), { merge: true });
+      });
+      await batch.commit();
+    }
 
     saveLocalWishlist(merged);
     return merged;

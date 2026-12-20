@@ -260,6 +260,29 @@ export const takedownRequests = pgTable(
   ]
 );
 
+// 11. Persistent Key-Value Store (catalog snapshot, trash recovery, adSettings, VIP requests, promo codes, messages, payment methods)
+export const appKvStore = pgTable('app_kv_store', {
+  key: text('key').primaryKey(),
+  valueJson: text('value_json').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 12. Persistent Media Assets (images & videos uploaded via Admin Panel when S3/R2 object storage is not configured)
+export const mediaAssets = pgTable(
+  'media_assets',
+  {
+    id: text('id').primaryKey(),
+    filename: text('filename').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    dataBase64: text('data_base64').notNull(),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('media_assets_created_at_idx').on(table.createdAt)]
+);
+
 // Drizzle Relations
 export const developersRelations = relations(developers, ({ many }) => ({
   apps: many(apps),

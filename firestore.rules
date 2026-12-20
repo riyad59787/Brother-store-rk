@@ -1,40 +1,223 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper function
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    // Wishlist: Authenticated users can manage their own wishlist
-    match /users/{userId}/wishlist/{appSlug} {
-      allow read, write: if isOwner(userId);
-    }
-
-    // Reviews & Ratings: Publicly viewable, users can submit ratings
-    match /apps/{appSlug}/reviews/{reviewId} {
-      allow read: if true;
-      allow create: if request.resource.data.rating >= 1 && request.resource.data.rating <= 5;
-      allow update, delete: if isAuthenticated() && (request.auth.uid == resource.data.userId);
-    }
-
-    // Published Apps Catalog: Publicly readable and writable for persistent multi-device app catalog
-    match /apps/{appSlug} {
-      allow read: if true;
-      allow write: if true;
-    }
-
-    match /published_apps/{appId} {
-      allow read: if true;
-      allow write: if true;
-    }
-
-    // Default deny for other paths
+    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    // Reusable security primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return hasVerifiedEmail() && (
+        request.auth.token.email == 'mizan27281991@gmail.com' ||
+        request.auth.token.email == 'mdrk59787@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidWishlistItem(data, ownerUid, docSlug) {
+      return data.keys().hasAll(['appSlug', 'name', 'userId', 'addedAt']) &&
+        data.keys().hasOnly([
+          'appId',
+          'appSlug',
+          'name',
+          'nameBn',
+          'packageName',
+          'iconUrl',
+          'appType',
+          'shortDescription',
+          'versionName',
+          'packageFormat',
+          'addedAt',
+          'userId'
+        ]) &&
+        data.userId is string && data.userId == ownerUid && data.userId.size() <= 128 &&
+        data.appSlug is string && data.appSlug == docSlug && data.appSlug.size() >= 1 && data.appSlug.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.addedAt is string && data.addedAt.size() >= 10 && data.addedAt.size() <= 40 &&
+        (!('appId' in data) || data.appId is number) &&
+        (!('nameBn' in data) || isOptString(data.nameBn, 160)) &&
+        (!('packageName' in data) || isOptString(data.packageName, 160)) &&
+        (!('iconUrl' in data) || isOptString(data.iconUrl, 500)) &&
+        (!('appType' in data) || (data.appType is string && data.appType in ['app', 'game'])) &&
+        (!('shortDescription' in data) || isOptString(data.shortDescription, 400)) &&
+        (!('versionName' in data) || isOptString(data.versionName, 40)) &&
+        (!('packageFormat' in data) || isOptString(data.packageFormat, 32));
+    }
+
+    function isValidAppReview(data, expectedSlug) {
+      return data.keys().hasAll(['appSlug', 'rating', 'userName', 'comment', 'userId', 'createdAt']) &&
+        data.keys().hasOnly([
+          'appSlug',
+          'rating',
+          'userName',
+          'comment',
+          'userId',
+          'adminReply',
+          'adminRepliedAt',
+          'createdAt'
+        ]) &&
+        data.appSlug is string && data.appSlug == expectedSlug && data.appSlug.size() <= 128 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.comment is string && data.comment.size() <= 1200 &&
+        data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40 &&
+        (!('adminReply' in data) || isOptString(data.adminReply, 800)) &&
+        (!('adminRepliedAt' in data) || isOptString(data.adminRepliedAt, 40));
+    }
+
+    function isValidPublishedApp(data, docId) {
+      return data.keys().hasAll(['slug', 'name', 'packageName', 'status']) &&
+        data.keys().hasOnly([
+          'id',
+          'slug',
+          'name',
+          'nameBn',
+          'packageName',
+          'developerId',
+          'appType',
+          'shortDescription',
+          'shortDescriptionBn',
+          'description',
+          'descriptionBn',
+          'iconKey',
+          'iconUrl',
+          'bannerKey',
+          'downloadUrl',
+          'status',
+          'sourceType',
+          'sourceUrl',
+          'versionName',
+          'fileSizeMb',
+          'redistributionAuthorized',
+          'isFeatured',
+          'updatedAt',
+          'syncedAt'
+        ]) &&
+        data.slug is string && data.slug == docId && data.slug.size() >= 1 && data.slug.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+        data.status is string && data.status in ['draft', 'published', 'unpublished', 'archived'] &&
+        (!('id' in data) || data.id is number) &&
+        (!('developerId' in data) || data.developerId is number) &&
+        (!('fileSizeMb' in data) || data.fileSizeMb is number) &&
+        (!('redistributionAuthorized' in data) || data.redistributionAuthorized is bool) &&
+        (!('isFeatured' in data) || data.isFeatured is bool) &&
+        (!('nameBn' in data) || isOptString(data.nameBn, 160)) &&
+        (!('appType' in data) || (data.appType is string && data.appType in ['app', 'game'])) &&
+        (!('shortDescription' in data) || isOptString(data.shortDescription, 400)) &&
+        (!('shortDescriptionBn' in data) || isOptString(data.shortDescriptionBn, 400)) &&
+        (!('description' in data) || isOptString(data.description, 4000)) &&
+        (!('descriptionBn' in data) || isOptString(data.descriptionBn, 4000)) &&
+        (!('iconKey' in data) || isOptString(data.iconKey, 300)) &&
+        (!('iconUrl' in data) || isOptString(data.iconUrl, 500)) &&
+        (!('bannerKey' in data) || isOptString(data.bannerKey, 300)) &&
+        (!('downloadUrl' in data) || isOptString(data.downloadUrl, 800)) &&
+        (!('sourceType' in data) || isOptString(data.sourceType, 60)) &&
+        (!('sourceUrl' in data) || isOptString(data.sourceUrl, 800)) &&
+        (!('versionName' in data) || isOptString(data.versionName, 40)) &&
+        (!('updatedAt' in data) || isOptString(data.updatedAt, 40)) &&
+        (!('syncedAt' in data) || isOptString(data.syncedAt, 40));
+    }
+
+    // Trusted Admin registry (read own status only, no client writes)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // User Profile & BIP/Premium Status: owner can read own doc only; admin-only writes prevent client-side premium spoofing
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(userId) && isAdmin();
+    }
+
+    // User Wishlist: strictly owner-only read/write with schema & immutability guards
+    match /users/{userId}/wishlist/{appSlug} {
+      allow get: if isValidId(userId) && isValidId(appSlug) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid == userId && resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) && isValidId(appSlug) && isOwner(userId) && isValidWishlistItem(incoming(), userId, appSlug);
+      allow update: if isValidId(userId) && isValidId(appSlug) && isOwner(userId) &&
+        isValidWishlistItem(incoming(), userId, appSlug) &&
+        incoming().userId == existing().userId &&
+        incoming().appSlug == existing().appSlug &&
+        incoming().addedAt == existing().addedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameBn', 'packageName', 'iconUrl', 'appType',
+          'shortDescription', 'versionName', 'packageFormat'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(appSlug) && (isOwner(userId) || isAdmin());
+    }
+
+    // App Metadata Document: publicly readable, admin-only writes
+    match /apps/{appSlug} {
+      allow get: if isValidId(appSlug);
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update: if isValidId(appSlug) && isAdmin() && isValidPublishedApp(incoming(), appSlug);
+      allow delete: if isValidId(appSlug) && isAdmin();
+
+      // Reviews & Ratings: public read (no PII stored), authenticated owner create/update/delete
+      match /reviews/{reviewId} {
+        allow get: if isValidId(appSlug) && isValidId(reviewId);
+        allow list: if resource.data.appSlug == appSlug;
+        allow create: if isValidId(appSlug) && isValidId(reviewId) && isSignedIn() &&
+          isValidAppReview(incoming(), appSlug) &&
+          !('adminReply' in incoming()) &&
+          !('adminRepliedAt' in incoming());
+        allow update: if isValidId(appSlug) && isValidId(reviewId) && isSignedIn() &&
+          isValidAppReview(incoming(), appSlug) && (
+            (isOwner(existing().userId) &&
+              incoming().userId == existing().userId &&
+              incoming().appSlug == existing().appSlug &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'userName', 'comment'])) ||
+            (isAdmin() &&
+              incoming().userId == existing().userId &&
+              incoming().appSlug == existing().appSlug &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['adminReply', 'adminRepliedAt']))
+          );
+        allow delete: if isValidId(appSlug) && isValidId(reviewId) && (isOwner(existing().userId) || isAdmin());
+      }
+    }
+
+    // Published Apps Catalog Mirror: public read of published apps only, admin-only writes
+    match /published_apps/{appId} {
+      allow get: if isValidId(appId) && (resource.data.status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update: if isValidId(appId) && isAdmin() && isValidPublishedApp(incoming(), appId);
+      allow delete: if isValidId(appId) && isAdmin();
     }
   }
 }

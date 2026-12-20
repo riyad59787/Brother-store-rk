@@ -7,6 +7,7 @@ import {
   AppReviewItem,
   AppRatingSummary,
 } from '../services/reviewService.ts';
+import { formatSafeRating, toSafeRatingNumber } from '../utils/rating.ts';
 
 interface StarRatingSectionProps {
   appSlug: string;
@@ -24,10 +25,11 @@ export const StarRatingSection: React.FC<StarRatingSectionProps> = ({
   const { lang, theme, user, publicUser } = useApp();
   const isDark = theme === 'dark';
 
+  const safeInitialRating = toSafeRatingNumber(initialRating) ?? 0;
   const [summary, setSummary] = useState<AppRatingSummary>({
     reviews: [],
-    averageRating: initialRating,
-    totalRatings: initialRatingCount,
+    averageRating: safeInitialRating,
+    totalRatings: Number.isFinite(Number(initialRatingCount)) ? Number(initialRatingCount) : 0,
     distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
   });
   const [loading, setLoading] = useState(true);
@@ -166,7 +168,7 @@ export const StarRatingSection: React.FC<StarRatingSectionProps> = ({
           </p>
         </div>
         <div className="text-xs font-mono px-3 py-1.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 w-fit">
-          ★ {summary.averageRating.toFixed(1)} / 5.0 ({summary.totalRatings} {lang === 'bn' ? 'রেটিং' : 'ratings'})
+          ★ {formatSafeRating(summary.averageRating, 1, 'N/A')} / 5.0 ({summary.totalRatings} {lang === 'bn' ? 'রেটিং' : 'ratings'})
         </div>
       </div>
 
@@ -180,7 +182,7 @@ export const StarRatingSection: React.FC<StarRatingSectionProps> = ({
         >
           <div className="flex items-center gap-4">
             <div className="text-4xl sm:text-5xl font-black font-display text-amber-400">
-              {summary.averageRating.toFixed(1)}
+              {formatSafeRating(summary.averageRating, 1, 'N/A')}
             </div>
             <div>
               <div className="flex items-center gap-1 text-amber-400">
@@ -188,7 +190,7 @@ export const StarRatingSection: React.FC<StarRatingSectionProps> = ({
                   <Star
                     key={i}
                     className={`w-4 h-4 ${
-                      i <= Math.round(summary.averageRating)
+                      i <= Math.round(toSafeRatingNumber(summary.averageRating) ?? 0)
                         ? 'fill-amber-400 text-amber-400'
                         : 'text-slate-600'
                     }`}

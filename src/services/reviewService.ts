@@ -3,10 +3,14 @@ import {
   addDoc,
   getDocs,
   query,
+  where,
   orderBy,
   limit,
+  startAfter,
+  DocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase.ts';
+import { toSafeRatingNumber } from '../utils/rating.ts';
 
 export interface AppReviewItem {
   id?: string;
@@ -32,9 +36,12 @@ export interface AppRatingSummary {
     2: number;
     1: number;
   };
+  lastCursor?: DocumentSnapshot | null;
+  hasMore?: boolean;
 }
 
 const LOCAL_REVIEWS_PREFIX = 'brother_store_reviews_';
+const REVIEWS_PAGE_SIZE = 12;
 
 function getLocalReviews(appSlug: string): AppReviewItem[] {
   if (typeof window === 'undefined') return [];
@@ -55,9 +62,16 @@ function saveLocalReviews(appSlug: string, reviews: AppReviewItem[]): void {
   }
 }
 
-export async function fetchAppReviews(appSlug: string, initialBaseRating = 4.8, initialBaseCount = 120): Promise<AppRatingSummary> {
+export async function fetchAppReviews(
+  appSlug: string,
+  initialBaseRating = 4.8,
+  initialBaseCount = 120,
+  pageSize = REVIEWS_PAGE_SIZE
+): Promise<AppRatingSummary> {
   const localList = getLocalReviews(appSlug);
   let remoteList: AppReviewItem[] = [];
+  let lastCursor: DocumentSnapshot | null = null;
+  let hasMore = false;
 
   // 1. Fetch from server catalog repository API
   try {
@@ -68,23 +82,31 @@ export async function fetchAppReviews(appSlug: string, initialBaseRating = 4.8, 
         remoteList.push(...apiData.reviews);
       }
     }
-  } catch (err) {
+  } catch {
     // transient offline fallback
   }
 
-  // 2. Fetch from Cloud Firestore if available
+  // 2. Bounded paginated query from Cloud Firestore (matches composite index & security rules)
   try {
     const colRef = collection(db, 'apps', appSlug, 'reviews');
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(50));
+    const q = query(
+      colRef,
+      where('appSlug', '==', appSlug),
+      orderBy('createdAt', 'desc'),
+      limit(Math.min(25, Math.max(1, pageSize)))
+    );
     const snap = await getDocs(q);
     snap.forEach((d) => {
       remoteList.push({ id: d.id, ...(d.data() as Omit<AppReviewItem, 'id'>) });
     });
-  } catch (err) {
+    if (snap.docs.length > 0) {
+      lastCursor = snap.docs[snap.docs.length - 1];
+      hasMore = snap.docs.length === Math.min(25, Math.max(1, pageSize));
+    }
+  } catch {
     // ignore
   }
 
-  // Merge unique reviews
   const map = new Map<string, AppReviewItem>();
   remoteList.forEach((r) => map.set(r.id || `${r.userName}-${r.createdAt}`, r));
   localList.forEach((r) => {
@@ -98,24 +120,26 @@ export async function fetchAppReviews(appSlug: string, initialBaseRating = 4.8, 
 
   saveLocalReviews(appSlug, mergedReviews);
 
-  // Compute distribution and average
   const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
   let totalScore = 0;
 
+  const safeBaseRating = toSafeRatingNumber(initialBaseRating) ?? 0;
+  const safeBaseCount = Number.isFinite(Number(initialBaseCount)) ? Number(initialBaseCount) : 0;
+
   mergedReviews.forEach((r) => {
-    const star = Math.max(1, Math.min(5, Math.round(r.rating))) as 1 | 2 | 3 | 4 | 5;
+    const safeR = toSafeRatingNumber(r.rating) ?? 5;
+    const star = Math.max(1, Math.min(5, Math.round(safeR))) as 1 | 2 | 3 | 4 | 5;
     dist[star] = (dist[star] || 0) + 1;
-    totalScore += r.rating;
+    totalScore += safeR;
   });
 
-  // Blend in verified marketplace baseline if count is small so new apps start with credible base
   const totalUserCount = mergedReviews.length;
-  let finalAverage = initialBaseRating;
-  let finalTotalCount = initialBaseCount + totalUserCount;
+  let finalAverage = safeBaseRating;
+  const finalTotalCount = safeBaseCount + totalUserCount;
 
   if (totalUserCount > 0) {
     finalAverage = Number(
-      ((initialBaseRating * 10 + totalScore) / (10 + totalUserCount)).toFixed(1)
+      ((safeBaseRating * 10 + totalScore) / (10 + totalUserCount)).toFixed(1)
     );
   }
 
@@ -124,7 +148,38 @@ export async function fetchAppReviews(appSlug: string, initialBaseRating = 4.8, 
     averageRating: finalAverage,
     totalRatings: finalTotalCount,
     distribution: dist,
+    lastCursor,
+    hasMore,
   };
+}
+
+export async function fetchMoreAppReviews(
+  appSlug: string,
+  cursor: DocumentSnapshot,
+  pageSize = REVIEWS_PAGE_SIZE
+): Promise<{ reviews: AppReviewItem[]; lastCursor: DocumentSnapshot | null; hasMore: boolean }> {
+  try {
+    const colRef = collection(db, 'apps', appSlug, 'reviews');
+    const q = query(
+      colRef,
+      where('appSlug', '==', appSlug),
+      orderBy('createdAt', 'desc'),
+      startAfter(cursor),
+      limit(Math.min(25, Math.max(1, pageSize)))
+    );
+    const snap = await getDocs(q);
+    const items: AppReviewItem[] = [];
+    snap.forEach((d) => {
+      items.push({ id: d.id, ...(d.data() as Omit<AppReviewItem, 'id'>) });
+    });
+    return {
+      reviews: items,
+      lastCursor: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === Math.min(25, Math.max(1, pageSize)),
+    };
+  } catch {
+    return { reviews: [], lastCursor: null, hasMore: false };
+  }
 }
 
 export async function submitReview(
@@ -137,20 +192,20 @@ export async function submitReview(
     userId?: string;
   }
 ): Promise<AppReviewItem> {
+  const createdAt = new Date().toISOString();
   const newReview: AppReviewItem = {
-    appSlug,
+    appSlug: String(appSlug).slice(0, 128),
     rating: Math.max(1, Math.min(5, Math.round(review.rating))),
-    userName: review.userName.trim() || 'Brother Store User',
+    userName: (review.userName.trim() || 'Brother Store User').slice(0, 80),
     userEmail: review.userEmail?.trim(),
-    comment: review.comment.trim(),
+    comment: review.comment.trim().slice(0, 1200),
     userId: review.userId,
-    createdAt: new Date().toISOString(),
+    createdAt,
   };
 
   // 1. Save locally immediately
   const localList = getLocalReviews(appSlug);
-  const updated = [newReview, ...localList];
-  saveLocalReviews(appSlug, updated);
+  saveLocalReviews(appSlug, [newReview, ...localList]);
 
   // 2. Submit to backend API so Admin Dashboard sees it directly
   try {
@@ -169,13 +224,23 @@ export async function submitReview(
     console.warn('Backend API review submission error:', err);
   }
 
-  // 3. Persist to Firestore
-  try {
-    const colRef = collection(db, 'apps', appSlug, 'reviews');
-    const docRef = await addDoc(colRef, newReview);
-    newReview.id = newReview.id || docRef.id;
-  } catch (err) {
-    console.warn('Firestore review creation fallback:', err);
+  // 3. Persist PII-free public document to Firestore only when authenticated UID is present
+  if (review.userId) {
+    try {
+      const colRef = collection(db, 'apps', appSlug, 'reviews');
+      const firestorePayload = {
+        appSlug: newReview.appSlug,
+        rating: newReview.rating,
+        userName: newReview.userName,
+        comment: newReview.comment,
+        userId: String(review.userId).slice(0, 128),
+        createdAt,
+      };
+      const docRef = await addDoc(colRef, firestorePayload);
+      newReview.id = newReview.id || docRef.id;
+    } catch (err) {
+      console.warn('Firestore review creation fallback:', err);
+    }
   }
 
   return newReview;

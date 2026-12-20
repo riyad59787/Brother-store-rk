@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { Download, ShieldCheck, Package, Heart, Star } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { formatBytes } from '../i18n/translations.ts';
+import { formatSafeRating, hasPositiveRating } from '../utils/rating.ts';
 
 export interface PublicAppCardItem {
   id: number;
@@ -297,12 +298,12 @@ export const AppCard: React.FC<{ app: PublicAppCardItem }> = ({ app }) => {
           ) : (
             <span>Ready</span>
           )}
-          {app.verifiedRating ? (
+          {hasPositiveRating(app.verifiedRating) ? (
             <>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-0.5 text-amber-400">
                 <Star className="w-3 h-3 fill-amber-400" />
-                {app.verifiedRating.toFixed(1)}
+                {formatSafeRating(app.verifiedRating, 1, 'N/A')}
               </span>
             </>
           ) : null}

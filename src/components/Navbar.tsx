@@ -332,10 +332,10 @@ export const Navbar: React.FC = () => {
                 </div>
 
                 <div className="flex items-baseline gap-1 whitespace-nowrap">
-                  <span className="text-base sm:text-lg font-extrabold font-brand-casual tracking-tight text-white">
+                  <span className="text-base sm:text-lg font-extrabold font-brand-casual tracking-tight type-3d-brand-white">
                     Brother
                   </span>
-                  <span className="text-sm sm:text-base font-bold font-brand-casual px-1.5 py-0.5 rounded-lg bg-slate-950/55 text-amber-200 border border-white/25 leading-none">
+                  <span className="text-sm sm:text-base font-bold font-brand-casual px-1.5 py-0.5 rounded-lg bg-slate-950/55 text-amber-200 border border-white/25 leading-none type-3d-subtle">
                     Store
                   </span>
                 </div>

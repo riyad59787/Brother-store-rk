@@ -3,11 +3,19 @@ import {
   commitCatalogStore,
   getGitCmsStatus,
   DEFAULT_AD_SETTINGS,
+  DEFAULT_ROTATION_ADS,
   GitCatalogAdSettings,
+  RotationAdItem,
 } from '../services/gitJsonStore.ts';
+import {
+  pgUpsertAppRelational,
+  pgSetAppStatusRelational,
+  pgDeleteAppRelational,
+} from './pgPersistence.ts';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { toSafeRatingNumber } from '../utils/rating.ts';
 
 export interface PublicAppFilterParams {
   q?: string;
@@ -123,8 +131,10 @@ export async function listPublicApps(params: PublicAppFilterParams = {}) {
       redistributionAuthorized: app.redistributionAuthorized,
       isFeatured: app.isFeatured,
       downloadCount: app.downloadCount,
-      verifiedRating: app.verifiedRating ? Number(app.verifiedRating) : null,
-      verifiedRatingCount: app.verifiedRatingCount,
+      verifiedRating: toSafeRatingNumber(app.verifiedRating),
+      verifiedRatingCount: Number.isFinite(Number(app.verifiedRatingCount))
+        ? Number(app.verifiedRatingCount)
+        : 0,
       ageRating: app.ageRating,
       createdAt: app.createdAt,
       updatedAt: app.updatedAt,
@@ -277,8 +287,10 @@ export async function getPublicAppBySlug(slug: string) {
     licenseType: app.licenseType,
     isFeatured: app.isFeatured,
     downloadCount: app.downloadCount,
-    verifiedRating: app.verifiedRating ? Number(app.verifiedRating) : null,
-    verifiedRatingCount: app.verifiedRatingCount,
+    verifiedRating: toSafeRatingNumber(app.verifiedRating),
+    verifiedRatingCount: Number.isFinite(Number(app.verifiedRatingCount))
+      ? Number(app.verifiedRatingCount)
+      : 0,
     ageRating: app.ageRating || 'Everyone',
     languages: app.languages || 'English, বাংলা + 72 more',
     permissionsCount: app.permissionsCount ?? 29,
@@ -320,7 +332,7 @@ export async function getPublicAppBySlug(slug: string) {
       appType: rel.appType,
       iconUrl: rel.iconKey,
       downloadCount: rel.downloadCount,
-      verifiedRating: rel.verifiedRating ? Number(rel.verifiedRating) : null,
+      verifiedRating: toSafeRatingNumber(rel.verifiedRating),
     })),
   };
 }
@@ -693,7 +705,7 @@ export async function createOrUpdateAdminApp(input: {
   const nowIso = new Date().toISOString();
   const cleanIcon =
     input.iconKey?.trim() ||
-    '/src/assets/images/speedx_hero_showcase_1791544227504.jpg';
+    '/images/catalog/speedx_hero_showcase_1791544227504.jpg';
   const cleanBanner =
     input.bannerKey?.trim() ||
     (input.screenshotUrls && input.screenshotUrls[0]?.trim()) ||
@@ -962,6 +974,22 @@ export async function createOrUpdateAdminApp(input: {
     }
   );
 
+  // Best-effort sync to normalized PostgreSQL tables (in addition to authoritative app_kv_store snapshot)
+  if (savedApp) {
+    const storeAfter = await getCatalogStore();
+    const catIdsForPg = storeAfter.appCategories
+      .filter((ac) => ac.appId === savedApp.id)
+      .map((ac) => ac.categoryId);
+    const relsForPg = storeAfter.releases.filter((r) => r.appId === savedApp.id);
+    const shotsForPg = storeAfter.screenshots.filter((s) => s.appId === savedApp.id);
+    await pgUpsertAppRelational({
+      app: savedApp,
+      categoryIds: catIdsForPg,
+      releases: relsForPg,
+      screenshots: shotsForPg,
+    }).catch(() => false);
+  }
+
   return {
     ...savedApp,
     cmsSync: syncResult,
@@ -1005,6 +1033,7 @@ export async function updateAppPublishStatus(
   );
 
   if (!updatedApp) return null;
+  await pgSetAppStatusRelational(updatedApp.slug, status).catch(() => false);
   return {
     ...updatedApp,
     cmsSync: syncResult,
@@ -1013,12 +1042,32 @@ export async function updateAppPublishStatus(
 
 export async function deleteAdminApp(appId: number, adminEmail?: string) {
   let deletedApp: any = null;
+  const nowIso = new Date().toISOString();
 
   const { syncResult } = await commitCatalogStore(
     (draft) => {
       const idx = draft.apps.findIndex((a) => a.id === Number(appId));
       if (idx === -1) return;
       deletedApp = { ...draft.apps[idx] };
+
+      // Preserve complete recoverable snapshot in Trash before removing from active list
+      if (!Array.isArray(draft.deletedApps)) draft.deletedApps = [];
+      const catLinks = draft.appCategories.filter((ac) => ac.appId === Number(appId));
+      const rels = draft.releases.filter((r) => r.appId === Number(appId));
+      const shots = draft.screenshots.filter((s) => s.appId === Number(appId));
+      draft.deletedApps = draft.deletedApps.filter((d) => d.app?.id !== Number(appId));
+      draft.deletedApps.unshift({
+        app: deletedApp,
+        categoryLinks: catLinks,
+        releases: rels,
+        screenshots: shots,
+        deletedAt: nowIso,
+        deletedBy: adminEmail || 'admin@speedx.store',
+      });
+      if (draft.deletedApps.length > 50) {
+        draft.deletedApps = draft.deletedApps.slice(0, 50);
+      }
+
       draft.apps.splice(idx, 1);
       draft.appCategories = draft.appCategories.filter(
         (ac) => ac.appId !== Number(appId)
@@ -1031,12 +1080,15 @@ export async function deleteAdminApp(appId: number, adminEmail?: string) {
       );
     },
     {
-      commitMessage: `chore(cms): delete app #${appId}`,
+      commitMessage: `chore(cms): move app #${appId} to recoverable trash`,
       adminEmail: adminEmail || 'admin@speedx.store',
     }
   );
 
   if (!deletedApp) return null;
+
+  // Mark archived (recoverable) in normalized PostgreSQL table instead of hard DELETE
+  await pgSetAppStatusRelational(deletedApp.slug, 'archived').catch(() => false);
 
   try {
     const backupPath = path.join(process.cwd(), 'data', 'custom_apps_backup.json');
@@ -1056,6 +1108,226 @@ export async function deleteAdminApp(appId: number, adminEmail?: string) {
 
   return {
     deletedApp,
+    movedToTrash: true,
+    cmsSync: syncResult,
+  };
+}
+
+export async function listTrashedApps() {
+  const store = await getCatalogStore();
+  return (store.deletedApps || []).map((entry) => ({
+    id: entry.app.id,
+    slug: entry.app.slug,
+    name: entry.app.name,
+    packageName: entry.app.packageName,
+    appType: entry.app.appType,
+    iconUrl: entry.app.iconKey,
+    status: entry.app.status,
+    deletedAt: entry.deletedAt,
+    deletedBy: entry.deletedBy,
+    releasesCount: entry.releases?.length || 0,
+    screenshotsCount: entry.screenshots?.length || 0,
+  }));
+}
+
+export async function restoreTrashedApp(appId: number, adminEmail?: string) {
+  let restored: any = null;
+  let restoredCatIds: number[] = [];
+  let restoredRels: any[] = [];
+  let restoredShots: any[] = [];
+
+  const { syncResult } = await commitCatalogStore(
+    (draft) => {
+      if (!Array.isArray(draft.deletedApps)) return;
+      const idx = draft.deletedApps.findIndex((d) => d.app?.id === Number(appId));
+      if (idx === -1) return;
+      const entry = draft.deletedApps[idx];
+      if (!draft.apps.some((a) => a.id === entry.app.id || a.slug === entry.app.slug)) {
+        const appCopy = { ...entry.app, updatedAt: new Date().toISOString() };
+        draft.apps.unshift(appCopy);
+        if (Array.isArray(entry.categoryLinks)) {
+          draft.appCategories.push(...entry.categoryLinks);
+          restoredCatIds = entry.categoryLinks.map((c) => c.categoryId);
+        }
+        if (Array.isArray(entry.releases)) {
+          draft.releases.push(...entry.releases);
+          restoredRels = entry.releases;
+        }
+        if (Array.isArray(entry.screenshots)) {
+          draft.screenshots.push(...entry.screenshots);
+          restoredShots = entry.screenshots;
+        }
+        restored = appCopy;
+      }
+      draft.deletedApps.splice(idx, 1);
+    },
+    {
+      commitMessage: `chore(cms): restore app #${appId} from trash`,
+      adminEmail: adminEmail || 'admin@speedx.store',
+    }
+  );
+
+  if (!restored) return null;
+  await pgUpsertAppRelational({
+    app: restored,
+    categoryIds: restoredCatIds,
+    releases: restoredRels,
+    screenshots: restoredShots,
+  }).catch(() => false);
+
+  return { app: restored, cmsSync: syncResult };
+}
+
+export async function permanentlyDeleteTrashedApp(appId: number, adminEmail?: string) {
+  let purged: any = null;
+  await commitCatalogStore(
+    (draft) => {
+      if (!Array.isArray(draft.deletedApps)) return;
+      const idx = draft.deletedApps.findIndex((d) => d.app?.id === Number(appId));
+      if (idx === -1) return;
+      purged = draft.deletedApps[idx].app;
+      draft.deletedApps.splice(idx, 1);
+    },
+    {
+      commitMessage: `chore(cms): permanently purge trashed app #${appId}`,
+      adminEmail: adminEmail || 'admin@speedx.store',
+    }
+  );
+  if (!purged) return null;
+  await pgDeleteAppRelational(purged.slug).catch(() => false);
+  return { purged: true, app: purged };
+}
+
+export async function exportFullCatalogBackup() {
+  const store = await getCatalogStore();
+  const payload = {
+    backupFormat: 'brother-store-backup-v1',
+    exportedAt: new Date().toISOString(),
+    revision: store.metadata?.revision || 1,
+    counts: {
+      apps: store.apps.length,
+      releases: store.releases.length,
+      screenshots: store.screenshots.length,
+      categories: store.categories.length,
+      developers: store.developers.length,
+      trash: (store.deletedApps || []).length,
+    },
+    catalog: {
+      developers: store.developers,
+      categories: store.categories,
+      apps: store.apps,
+      appCategories: store.appCategories,
+      releases: store.releases,
+      screenshots: store.screenshots,
+      adSettings: store.adSettings,
+      deletedApps: store.deletedApps || [],
+    },
+  };
+  const jsonStr = JSON.stringify(payload, null, 2);
+  const sha256 = crypto.createHash('sha256').update(jsonStr).digest('hex');
+  return { ...payload, sha256 };
+}
+
+export async function importCatalogBackupMerge(rawBackup: any, adminEmail?: string) {
+  const incoming = rawBackup?.catalog || rawBackup;
+  if (!incoming || !Array.isArray(incoming.apps)) {
+    throw new Error('Invalid backup format: missing catalog.apps array.');
+  }
+
+  let addedApps = 0;
+  let updatedApps = 0;
+  let skippedApps = 0;
+  let addedCategories = 0;
+  let addedReleases = 0;
+  let addedScreenshots = 0;
+
+  const { syncResult } = await commitCatalogStore(
+    (draft) => {
+      // Safe merge categories (never delete existing)
+      if (Array.isArray(incoming.categories)) {
+        for (const cat of incoming.categories) {
+          if (cat && cat.slug && !draft.categories.some((c) => c.slug === cat.slug)) {
+            draft.categories.push(cat);
+            addedCategories += 1;
+          }
+        }
+      }
+
+      // Safe merge developers (never delete existing)
+      if (Array.isArray(incoming.developers)) {
+        for (const dev of incoming.developers) {
+          if (dev && dev.slug && !draft.developers.some((d) => d.slug === dev.slug)) {
+            draft.developers.push(dev);
+          }
+        }
+      }
+
+      // Safe merge apps (update only if incoming updatedAt is strictly newer, never wipe existing)
+      for (const app of incoming.apps) {
+        if (!app || !app.slug || !app.name) {
+          skippedApps += 1;
+          continue;
+        }
+        const existingIdx = draft.apps.findIndex((a) => a.slug === app.slug);
+        if (existingIdx === -1) {
+          const nextId = draft.apps.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+          const oldId = app.id;
+          const clonedApp = { ...app, id: app.id && !draft.apps.some((a) => a.id === app.id) ? app.id : nextId };
+          draft.apps.unshift(clonedApp);
+          addedApps += 1;
+
+          // Bring over linked releases/screenshots/categories for this app
+          if (Array.isArray(incoming.releases)) {
+            for (const r of incoming.releases) {
+              if (r && r.appId === oldId && !draft.releases.some((er) => er.appId === clonedApp.id && er.versionName === r.versionName)) {
+                const nextRelId = draft.releases.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+                draft.releases.push({ ...r, id: nextRelId, appId: clonedApp.id });
+                addedReleases += 1;
+              }
+            }
+          }
+          if (Array.isArray(incoming.screenshots)) {
+            for (const s of incoming.screenshots) {
+              if (s && s.appId === oldId && !draft.screenshots.some((es) => es.appId === clonedApp.id && es.imageKey === s.imageKey)) {
+                const nextShotId = draft.screenshots.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+                draft.screenshots.push({ ...s, id: nextShotId, appId: clonedApp.id });
+                addedScreenshots += 1;
+              }
+            }
+          }
+          if (Array.isArray(incoming.appCategories)) {
+            for (const ac of incoming.appCategories) {
+              if (ac && ac.appId === oldId && !draft.appCategories.some((eac) => eac.appId === clonedApp.id && eac.categoryId === ac.categoryId)) {
+                draft.appCategories.push({ ...ac, appId: clonedApp.id });
+              }
+            }
+          }
+        } else {
+          const existing = draft.apps[existingIdx];
+          const existingTs = new Date(existing.updatedAt || 0).getTime();
+          const incomingTs = new Date(app.updatedAt || 0).getTime();
+          if (incomingTs > existingTs) {
+            draft.apps[existingIdx] = { ...existing, ...app, id: existing.id };
+            updatedApps += 1;
+          } else {
+            skippedApps += 1;
+          }
+        }
+      }
+    },
+    {
+      commitMessage: `chore(backup): safe merge restore (${addedApps} added, ${updatedApps} updated)`,
+      adminEmail: adminEmail || 'admin@speedx.store',
+    }
+  );
+
+  return {
+    addedApps,
+    updatedApps,
+    skippedApps,
+    addedCategories,
+    addedReleases,
+    addedScreenshots,
     cmsSync: syncResult,
   };
 }
@@ -1242,7 +1514,7 @@ export async function registerPublicUser(input: {
 }) {
   const cleanEmail = input.email.trim().toLowerCase();
   const cleanName = input.displayName.trim() || cleanEmail.split('@')[0];
-  const store = await getCatalogStore();
+  const store = await getCatalogStore({ forceFresh: true });
   const existing = (store.publicUsers || []).find(
     (u) => u.email.toLowerCase() === cleanEmail
   );
@@ -1302,7 +1574,7 @@ export async function loginPublicUser(input: {
   password: string;
 }) {
   const cleanEmail = input.email.trim().toLowerCase();
-  const store = await getCatalogStore();
+  const store = await getCatalogStore({ forceFresh: true });
   const user = (store.publicUsers || []).find(
     (u) => u.email.toLowerCase() === cleanEmail
   );
@@ -1328,6 +1600,10 @@ export async function loginPublicUser(input: {
     }
   );
 
+  const nowMs = Date.now();
+  const expiresMs = user.premiumExpiresAt ? new Date(user.premiumExpiresAt).getTime() : 0;
+  const activePremium = Boolean(user.isPremium === true && Number.isFinite(expiresMs) && expiresMs > nowMs);
+
   return {
     id: user.id,
     email: user.email,
@@ -1336,9 +1612,10 @@ export async function loginPublicUser(input: {
     avatarUrl: user.avatarUrl,
     twoFactorEnabled: user.twoFactorEnabled,
     twoFactorSecret: user.twoFactorSecret,
-    isPremium: user.isPremium,
-    premiumPlan: user.premiumPlan,
+    isPremium: activePremium,
+    premiumPlan: activePremium ? user.premiumPlan : undefined,
     premiumExpiresAt: user.premiumExpiresAt,
+    premiumExpired: Boolean(user.isPremium && !activePremium),
     createdAt: user.createdAt,
   };
 }
@@ -1391,6 +1668,12 @@ export async function syncGooglePublicUser(input: {
     }
   );
 
+  const nowMs = Date.now();
+  const expiresMs = syncedUser.premiumExpiresAt ? new Date(syncedUser.premiumExpiresAt).getTime() : 0;
+  const activePremium = Boolean(
+    syncedUser.isPremium === true && Number.isFinite(expiresMs) && expiresMs > nowMs
+  );
+
   return {
     id: syncedUser.id,
     email: syncedUser.email,
@@ -1399,16 +1682,17 @@ export async function syncGooglePublicUser(input: {
     avatarUrl: syncedUser.avatarUrl,
     twoFactorEnabled: syncedUser.twoFactorEnabled,
     twoFactorSecret: syncedUser.twoFactorSecret,
-    isPremium: syncedUser.isPremium,
-    premiumPlan: syncedUser.premiumPlan,
+    isPremium: activePremium,
+    premiumPlan: activePremium ? syncedUser.premiumPlan : undefined,
     premiumExpiresAt: syncedUser.premiumExpiresAt,
+    premiumExpired: Boolean(syncedUser.isPremium && !activePremium),
     createdAt: syncedUser.createdAt,
   };
 }
 
 export async function getPublicUserWithDownloads(userEmail: string) {
   const cleanEmail = userEmail.trim().toLowerCase();
-  const store = await getCatalogStore();
+  const store = await getCatalogStore({ forceFresh: true });
   const user = (store.publicUsers || []).find(
     (u) => u.email.toLowerCase() === cleanEmail
   );
@@ -1421,6 +1705,10 @@ export async function getPublicUserWithDownloads(userEmail: string) {
         new Date(b.downloadedAt).getTime() - new Date(a.downloadedAt).getTime()
     );
 
+  const nowMs = Date.now();
+  const expiresMs = user.premiumExpiresAt ? new Date(user.premiumExpiresAt).getTime() : 0;
+  const activePremium = Boolean(user.isPremium === true && Number.isFinite(expiresMs) && expiresMs > nowMs);
+
   return {
     user: {
       id: user.id,
@@ -1430,9 +1718,10 @@ export async function getPublicUserWithDownloads(userEmail: string) {
       avatarUrl: user.avatarUrl,
       twoFactorEnabled: user.twoFactorEnabled,
       twoFactorSecret: user.twoFactorSecret,
-      isPremium: user.isPremium,
-      premiumPlan: user.premiumPlan,
+      isPremium: activePremium,
+      premiumPlan: activePremium ? user.premiumPlan : undefined,
       premiumExpiresAt: user.premiumExpiresAt,
+      premiumExpired: Boolean(user.isPremium && !activePremium),
       createdAt: user.createdAt,
       lastLoginAt: user.lastLoginAt,
     },
@@ -1460,11 +1749,76 @@ export async function clearPublicUserDownloads(userEmail: string) {
 // ==========================================
 // MONETAG & AD MONETIZATION SETTINGS
 // ==========================================
+function sanitizeSafeUrl(raw: unknown, allowRelative = true): string {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) return '';
+  if (allowRelative && s.startsWith('/') && !s.startsWith('//')) return s.slice(0, 600);
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString().slice(0, 600);
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeRotationAds(rawList: unknown): RotationAdItem[] {
+  if (!Array.isArray(rawList)) return DEFAULT_ROTATION_ADS;
+  const result: RotationAdItem[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < Math.min(20, rawList.length); i++) {
+    const item = rawList[i] as any;
+    if (!item || typeof item !== 'object') continue;
+    const rawId = typeof item.id === 'string' && item.id.trim()
+      ? item.id.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+      : `rot-${Date.now()}-${i}`;
+    const id = seenIds.has(rawId) ? `${rawId}-${i}` : rawId;
+    seenIds.add(id);
+
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 100) : '';
+    const targetUrl = sanitizeSafeUrl(item.targetUrl, true);
+    if (!title || !targetUrl) continue;
+
+    const placement: 'top' | 'download' | 'both' =
+      item.placement === 'top' || item.placement === 'download' || item.placement === 'both'
+        ? item.placement
+        : 'download';
+
+    const imageUrl = sanitizeSafeUrl(item.imageUrl, true);
+
+    result.push({
+      id,
+      title,
+      subtitle: typeof item.subtitle === 'string' ? item.subtitle.trim().slice(0, 180) : '',
+      ctaText: typeof item.ctaText === 'string' && item.ctaText.trim()
+        ? item.ctaText.trim().slice(0, 32)
+        : 'Learn More',
+      targetUrl,
+      imageUrl: imageUrl || undefined,
+      placement,
+      providerLabel: typeof item.providerLabel === 'string' && item.providerLabel.trim()
+        ? item.providerLabel.trim().slice(0, 32)
+        : 'Sponsored',
+      enabled: item.enabled !== false,
+      order: Number.isFinite(Number(item.order)) ? Math.max(0, Number(item.order)) : i + 1,
+    });
+  }
+  return result.sort((a, b) => a.order - b.order);
+}
+
 export async function getAdSettings(): Promise<GitCatalogAdSettings> {
   const store = await getCatalogStore();
-  return {
+  const merged = {
     ...DEFAULT_AD_SETTINGS,
     ...(store.adSettings || {}),
+  };
+  return {
+    ...merged,
+    topAdsEnabled: merged.topAdsEnabled !== undefined ? Boolean(merged.topAdsEnabled) : true,
+    topAdsLimit: Math.min(3, Math.max(1, Number(merged.topAdsLimit ?? 3) || 3)),
+    downloadAdsEnabled: merged.downloadAdsEnabled !== undefined ? Boolean(merged.downloadAdsEnabled) : true,
+    downloadAdsIntervalSeconds: Math.min(8, Math.max(5, Number(merged.downloadAdsIntervalSeconds ?? 6) || 6)),
+    rotationAds: Array.isArray(merged.rotationAds) ? merged.rotationAds : DEFAULT_ROTATION_ADS,
   };
 }
 
@@ -1563,12 +1917,34 @@ export async function updateAdSettings(
           input.bannerAdCtaText.trim()
             ? input.bannerAdCtaText.trim()
             : current.bannerAdCtaText,
+        topAdsEnabled:
+          input.topAdsEnabled !== undefined
+            ? Boolean(input.topAdsEnabled)
+            : current.topAdsEnabled ?? true,
+        topAdsLimit:
+          input.topAdsLimit !== undefined
+            ? Math.min(3, Math.max(1, Math.round(Number(input.topAdsLimit) || 3)))
+            : Math.min(3, Math.max(1, Number(current.topAdsLimit ?? 3) || 3)),
+        downloadAdsEnabled:
+          input.downloadAdsEnabled !== undefined
+            ? Boolean(input.downloadAdsEnabled)
+            : current.downloadAdsEnabled ?? true,
+        downloadAdsIntervalSeconds:
+          input.downloadAdsIntervalSeconds !== undefined
+            ? Math.min(8, Math.max(5, Math.round(Number(input.downloadAdsIntervalSeconds) || 6)))
+            : Math.min(8, Math.max(5, Number(current.downloadAdsIntervalSeconds ?? 6) || 6)),
+        rotationAds:
+          input.rotationAds !== undefined
+            ? sanitizeRotationAds(input.rotationAds)
+            : Array.isArray(current.rotationAds)
+            ? current.rotationAds
+            : DEFAULT_ROTATION_ADS,
         updatedAt: nowIso,
       };
       draft.adSettings = updated;
     },
     {
-      commitMessage: `feat(ads): update Monetag ad settings (enabled=${input.enabled ?? true}, adsPerDownload=${input.requiredAdsPerDownload ?? 5})`,
+      commitMessage: `feat(ads): update ad settings & rotation placements`,
       adminEmail,
     }
   );
@@ -1577,6 +1953,35 @@ export async function updateAdSettings(
     adSettings: updated,
     syncResult: commitRes.syncResult,
   };
+}
+
+export async function updateReleaseDownloadUrl(
+  releaseId: number,
+  externalDownloadUrl: string,
+  adminEmail = 'admin@brother.store'
+) {
+  const safeUrl = sanitizeSafeUrl(externalDownloadUrl, false);
+  if (externalDownloadUrl.trim() && !safeUrl) {
+    throw new Error('Download URL must be a valid http:// or https:// URL.');
+  }
+
+  let updatedRelease: any = null;
+  await commitCatalogStore(
+    (draft) => {
+      const target = draft.releases.find((r) => r.id === releaseId);
+      if (!target) {
+        throw new Error(`Release #${releaseId} not found.`);
+      }
+      target.externalDownloadUrl = safeUrl || null;
+      updatedRelease = { ...target };
+    },
+    {
+      commitMessage: `chore(release): update download URL for release #${releaseId}`,
+      adminEmail,
+    }
+  );
+
+  return { release: updatedRelease };
 }
 
 // ==========================================
@@ -2003,7 +2408,7 @@ export async function submitCatalogAppReview(input: {
         const appReviews = draft.reviews.filter((r) => r.appSlug === input.appSlug);
         const totalRating = appReviews.reduce((sum, r) => sum + r.rating, 0);
         const newAvg = Number((totalRating / appReviews.length).toFixed(1));
-        draft.apps[appIndex].verifiedRating = newAvg.toFixed(1);
+        draft.apps[appIndex].verifiedRating = newAvg as any;
         draft.apps[appIndex].verifiedRatingCount = appReviews.length;
       }
     },
@@ -2143,6 +2548,93 @@ export async function updateUserPremiumSubscription(
     premiumExpiresAt: expiresAt,
   };
 }
+
+export async function listPublicUsersForAdmin() {
+  const store = await getCatalogStore({ forceFresh: true });
+  const nowMs = Date.now();
+  return (store.publicUsers || []).map((u) => {
+    const expiresMs = u.premiumExpiresAt ? new Date(u.premiumExpiresAt).getTime() : 0;
+    const isActive = Boolean(u.isPremium === true && Number.isFinite(expiresMs) && expiresMs > nowMs);
+    return {
+      id: u.id,
+      email: u.email,
+      displayName: u.displayName,
+      isPremium: Boolean(u.isPremium),
+      isPremiumActive: isActive,
+      premiumExpired: Boolean(u.isPremium && !isActive),
+      premiumPlan: u.premiumPlan || null,
+      premiumExpiresAt: u.premiumExpiresAt || null,
+      createdAt: u.createdAt,
+      lastLoginAt: u.lastLoginAt,
+    };
+  });
+}
+
+export async function adminSetUserPremiumStatus(params: {
+  email: string;
+  action: 'activate' | 'deactivate';
+  plan?: '7d' | '30d' | '365d';
+  adminEmail?: string;
+}) {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const now = Date.now();
+  const daysMap = { '7d': 7, '30d': 30, '365d': 365 };
+  const plan = params.plan || '30d';
+  const days = daysMap[plan] || 30;
+  const expiresAt = params.action === 'activate'
+    ? new Date(now + days * 24 * 60 * 60 * 1000).toISOString()
+    : undefined;
+
+  let updatedUser: any = null;
+  await commitCatalogStore(
+    (draft) => {
+      if (!Array.isArray(draft.publicUsers)) draft.publicUsers = [];
+      let u = draft.publicUsers.find((usr) => usr.email.toLowerCase() === cleanEmail);
+      if (!u) {
+        if (params.action !== 'activate') {
+          throw new Error('User account not found.');
+        }
+        const nextId = draft.publicUsers.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+        u = {
+          id: nextId,
+          email: cleanEmail,
+          displayName: cleanEmail.split('@')[0],
+          passwordHash: 'admin_provisioned_account',
+          isPremium: false,
+          createdAt: new Date().toISOString(),
+          lastLoginAt: new Date().toISOString(),
+        };
+        draft.publicUsers.push(u);
+      }
+
+      if (params.action === 'activate') {
+        u.isPremium = true;
+        u.premiumPlan = plan;
+        u.premiumExpiresAt = expiresAt;
+      } else {
+        u.isPremium = false;
+        u.premiumPlan = undefined;
+        u.premiumExpiresAt = new Date(now - 1000).toISOString();
+      }
+      updatedUser = {
+        id: u.id,
+        email: u.email,
+        displayName: u.displayName,
+        isPremium: u.isPremium,
+        isPremiumActive: params.action === 'activate',
+        premiumPlan: u.premiumPlan || null,
+        premiumExpiresAt: u.premiumExpiresAt || null,
+      };
+    },
+    {
+      commitMessage: `feat(bip): admin ${params.action}d premium for ${cleanEmail}${params.action === 'activate' ? ` (${plan})` : ''}`,
+      adminEmail: params.adminEmail || 'admin@brother.store',
+    }
+  );
+
+  return updatedUser;
+}
+
 
 
 

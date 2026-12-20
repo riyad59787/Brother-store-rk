@@ -33,10 +33,16 @@ import {
 import { useApp } from '../context/AppContext.tsx';
 import { GoogleAdSense } from '../components/GoogleAdSense.tsx';
 import { AdsterraAd } from '../components/AdsterraAd.tsx';
+import { DownloadAreaAdRotator } from '../components/DownloadAreaAdRotator.tsx';
 import { StarRatingSection } from '../components/StarRatingSection.tsx';
 import { AppQrCodeModal } from '../components/AppQrCodeModal.tsx';
 import { formatBytes } from '../i18n/translations.ts';
 import { PlatformIcon, RoleBracketBadge } from '../components/OfficialSocialLinksGrid.tsx';
+import {
+  formatSafeRating,
+  hasPositiveRating,
+  toSafeRatingNumber,
+} from '../utils/rating.ts';
 
 export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   const {
@@ -48,6 +54,8 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     updatePageSeo,
     userToken,
     publicUser,
+    isPremiumActive,
+    shouldShowAds,
     setAuthModalOpen,
     refreshUserDownloads,
     adSettings,
@@ -173,8 +181,8 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       const { preferExternal, targetRelease } = verifyingGate;
       setVerifyingGate((prev) => ({ ...prev, open: false }));
 
-      // VIP users bypass ads immediately
-      if (publicUser?.isPremium) {
+      // Verified active BIP/VIP users bypass ads immediately
+      if (isPremiumActive) {
         executeVerifiedDownload(preferExternal, targetRelease);
         return;
       }
@@ -212,7 +220,16 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       });
     }, 1000);
     return () => clearTimeout(timer);
-  }, [verifyingGate.open, verifyingGate.secondsLeft, publicUser?.isPremium]);
+  }, [verifyingGate.open, verifyingGate.secondsLeft, isPremiumActive]);
+
+  // Close open ad gate immediately if VIP activates in-session or across tabs
+  useEffect(() => {
+    if (isPremiumActive && adGate.open) {
+      const { preferExternal, targetRelease } = adGate;
+      setAdGate((prev) => ({ ...prev, open: false }));
+      executeVerifiedDownload(preferExternal, targetRelease);
+    }
+  }, [isPremiumActive, adGate.open]);
 
   useEffect(() => {
     let active = true;
@@ -375,23 +392,41 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       );
       triggerGamingFlyby();
 
-      // Trigger download directly via hidden anchor to save file locally without leaving page
-      if (data.downloadUrl) {
-        const a = document.createElement('a');
-        a.href = data.downloadUrl;
-        a.download = data.fileName || `${app.slug}.apk`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        // Open Post-Download Celebration & Installation Guidance Modal
-        setCelebrationModal({
-          open: true,
-          fileName: data.fileName || `${app.slug}.apk`,
-          fileSize: targetRel.fileSize || 0,
-          sha256: targetRel.sha256 || '',
-          downloadUrl: data.downloadUrl,
-        });
+      // Hand off to Native Download Manager (server-streamed Chrome download with real SSE progress, or honest MediaFire fallback)
+      if (data.downloadUrl || data.streamUrl) {
+        const finalFileName = data.fileName || `${app.slug}.apk`;
+        window.dispatchEvent(
+          new CustomEvent('brother-store:start-in-app-download', {
+            detail: {
+              url: data.downloadUrl,
+              streamUrl: data.streamUrl || null,
+              externalUrl: data.externalUrl || (data.deliveryType === 'official_external' ? data.downloadUrl : null),
+              jobId: data.jobId || null,
+              trackingMode: data.trackingMode || 'external_untracked',
+              inspectionReason: data.inspectionReason || undefined,
+              fileName: finalFileName,
+              expectedBytes: data.fileSize || targetRel.fileSize || 0,
+              appName: loc(app, 'name'),
+              appIconUrl: app.iconKey || app.iconUrl || null,
+              versionName: targetRel.versionName,
+              packageName: app.packageName,
+              slug: app.slug,
+              sha256: targetRel.sha256 || '',
+              signatureFingerprint: targetRel.signatureFingerprint || '',
+              deliveryType: data.deliveryType,
+              onRetry: () => executeVerifiedDownload(preferExternal, targetRel),
+              onSaveTriggered: (savedUrl?: string) => {
+                setCelebrationModal({
+                  open: true,
+                  fileName: finalFileName,
+                  fileSize: data.fileSize || targetRel.fileSize || 0,
+                  sha256: targetRel.sha256 || '',
+                  downloadUrl: savedUrl || data.downloadUrl,
+                });
+              },
+            },
+          })
+        );
       }
     } catch (err: any) {
       setDownloadError(err.message || 'Download request failed.');
@@ -402,6 +437,8 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   };
 
   const triggerStartIoOrMonetagAd = (stepNum: number) => {
+    // Strictly never trigger Start.io or Monetag ads for active VIP users or when ads are disabled
+    if (isPremiumActive || !shouldShowAds) return;
     // 1. Invoke Start.io / StartApp Web SDK with App ID 209591447
     const win = window as any;
     const startIoId = adSettings.startIoAppId || '209591447';
@@ -664,7 +701,7 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   <span>{app.ageRating || 'Everyone'}</span>
                 </div>
 
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-display">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-display type-3d-subtle">
                   {loc(app, 'name')}
                 </h1>
 
@@ -799,8 +836,8 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               <div>
                 <div className="text-slate-400 font-sans">Verified Rating</div>
                 <div className="font-semibold text-sm mt-0.5">
-                  {app.verifiedRating
-                    ? `★ ${app.verifiedRating.toFixed(2)} (${app.verifiedRatingCount})`
+                  {hasPositiveRating(app.verifiedRating)
+                    ? `★ ${formatSafeRating(app.verifiedRating, 2, 'N/A')} (${app.verifiedRatingCount || 0})`
                     : 'Unrated'}
                 </div>
               </div>
@@ -866,7 +903,7 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
               </div>
 
               {/* 2-Ad Support Developer Notice or VIP Status */}
-              {publicUser?.isPremium ? (
+              {isPremiumActive ? (
                 <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300 font-bold flex items-center justify-between gap-2 shadow-xs">
                   <div className="flex items-center gap-2">
                     <Crown className="w-4 h-4 text-amber-400 shrink-0" />
@@ -895,6 +932,9 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   </span>
                 </div>
               )}
+
+              {/* Separate Download Area Rotating Sponsored Slot */}
+              <DownloadAreaAdRotator className="mt-1" />
 
               {/* Follow Us & Support Developer Channels */}
               <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1318,8 +1358,8 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           <StarRatingSection
             appSlug={app.slug}
             appName={loc(app, 'name')}
-            initialRating={Number(app.verifiedRating) || 4.8}
-            initialRatingCount={Number(app.verifiedRatingCount) || 120}
+            initialRating={toSafeRatingNumber(app.verifiedRating) ?? 4.8}
+            initialRatingCount={Number.isFinite(Number(app.verifiedRatingCount)) ? Number(app.verifiedRatingCount) : 120}
           />
 
           {/* Version History & Previous APK Releases Section */}
@@ -1744,7 +1784,7 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   </button>
                 )}
 
-                {adSettings.enabled && (
+                {shouldShowAds && (
                   <div className="text-[11px] font-mono text-center text-amber-400/90 pt-0.5">
                     {lang === 'bn'
                       ? '⚡ অ্যাপ ডাউনলোড করার জন্য ২টি ভিডিও বিজ্ঞাপন সম্পন্ন করতে হবে'
@@ -2032,8 +2072,8 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
                   </div>
                   <div className="text-xs text-slate-400 font-mono tabular-nums truncate">
                     {(rel.downloadCount || 0).toLocaleString()} DL
-                    {rel.verifiedRating
-                      ? ` · ★ ${rel.verifiedRating.toFixed(1)}`
+                    {hasPositiveRating(rel.verifiedRating)
+                      ? ` · ★ ${formatSafeRating(rel.verifiedRating, 1, 'N/A')}`
                       : ''}
                   </div>
                 </div>

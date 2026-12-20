@@ -74,7 +74,7 @@ export const AdsterraAd: React.FC<AdsterraAdProps> = ({
     lang,
     currentPath,
     adminProfile,
-    publicUser,
+    shouldShowAds,
     setSupportModalOpen,
     setPremiumModalOpen,
   } = useApp();
@@ -97,7 +97,10 @@ export const AdsterraAd: React.FC<AdsterraAdProps> = ({
   // Native Banner Injection (<div id="container-d2edbc9de801999d4d4ee4dc47edcd5e"></div>)
   useEffect(() => {
     if (format !== 'native') return;
-    if (!adSettings?.enabled || isAdminRoute || publicUser?.isPremium) return;
+    if (!shouldShowAds || isAdminRoute) {
+      if (nativeHostRef.current) nativeHostRef.current.innerHTML = '';
+      return;
+    }
 
     const host = nativeHostRef.current;
     if (!host) return;
@@ -135,12 +138,15 @@ export const AdsterraAd: React.FC<AdsterraAdProps> = ({
       clearTimeout(checkTimer);
       host.innerHTML = '';
     };
-  }, [format, adSettings?.enabled, isAdminRoute, publicUser?.isPremium]);
+  }, [format, shouldShowAds, isAdminRoute]);
 
   // Isolated Iframe Injection for atOptions Banners (160x600 and 160x300)
   useEffect(() => {
     if (format === 'native') return;
-    if (!adSettings?.enabled || isAdminRoute || publicUser?.isPremium) return;
+    if (!shouldShowAds || isAdminRoute) {
+      if (iframeHostRef.current) iframeHostRef.current.innerHTML = '';
+      return;
+    }
 
     const container = iframeHostRef.current;
     if (!container) return;
@@ -243,9 +249,9 @@ export const AdsterraAd: React.FC<AdsterraAdProps> = ({
       window.removeEventListener('message', handleMessage);
       if (container) container.innerHTML = '';
     };
-  }, [format, adSettings?.enabled, isAdminRoute, publicUser?.isPremium]);
+  }, [format, shouldShowAds, isAdminRoute]);
 
-  if (!adSettings?.enabled || isAdminRoute || publicUser?.isPremium) return null;
+  if (!shouldShowAds || isAdminRoute) return null;
 
   const directOfferUrl =
     (adSettings as any)?.adsterraDirectLink?.trim() ||

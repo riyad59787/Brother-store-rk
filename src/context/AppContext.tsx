@@ -149,6 +149,19 @@ export interface UserDownloadHistoryItem {
   downloadedAt: string;
 }
 
+export interface RotationAdItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  ctaText: string;
+  targetUrl: string;
+  imageUrl?: string;
+  placement: 'top' | 'download' | 'both';
+  providerLabel: string;
+  enabled: boolean;
+  order: number;
+}
+
 export interface MonetagAdSettings {
   enabled: boolean;
   antiAdBlockEnabled: boolean;
@@ -173,6 +186,11 @@ export interface MonetagAdSettings {
   bannerAdTitle: string;
   bannerAdSubtitle: string;
   bannerAdCtaText: string;
+  topAdsEnabled?: boolean;
+  topAdsLimit?: number;
+  downloadAdsEnabled?: boolean;
+  downloadAdsIntervalSeconds?: number;
+  rotationAds?: RotationAdItem[];
   updatedAt: string;
 }
 
@@ -206,6 +224,8 @@ interface AppContextValue {
 
   // Public User Account & Download History
   publicUser: PublicUserProfile | null;
+  isPremiumActive: boolean;
+  shouldShowAds: boolean;
   userToken: string | null;
   userDownloads: UserDownloadHistoryItem[];
   authModalOpen: boolean;
@@ -302,8 +322,59 @@ const DEFAULT_CLIENT_AD_SETTINGS: MonetagAdSettings = {
   bannerAdSubtitle:
     '২০ সেকেন্ডের ২টি বিজ্ঞাপন সম্পন্ন করে সরাসরি হাই-স্পিড APK ডাউনলোড আনলক করুন।',
   bannerAdCtaText: 'Open Offer',
+  topAdsEnabled: true,
+  topAdsLimit: 3,
+  downloadAdsEnabled: true,
+  downloadAdsIntervalSeconds: 6,
+  rotationAds: [
+    {
+      id: 'rot-top-partner-1',
+      title: 'Sponsored Partner · Fast Android Utilities',
+      subtitle: 'Discover verified tools curated for Brother Store RK visitors.',
+      ctaText: 'Learn More',
+      targetUrl: 'https://3nbf4.com/',
+      placement: 'top',
+      providerLabel: 'Sponsored',
+      enabled: true,
+      order: 1,
+    },
+    {
+      id: 'rot-dl-partner-1',
+      title: 'Support Brother Store RK',
+      subtitle: 'Explore partner offers while your file downloads safely in Chrome.',
+      ctaText: 'Visit Sponsor',
+      targetUrl: 'https://3nbf4.com/',
+      placement: 'download',
+      providerLabel: 'Sponsored Ad',
+      enabled: true,
+      order: 1,
+    },
+    {
+      id: 'rot-dl-partner-2',
+      title: 'Partner Spotlight · Mobile Security Guide',
+      subtitle: 'Learn how to verify Android APK signatures before installing.',
+      ctaText: 'Read Guide',
+      targetUrl: '/apk-safety',
+      placement: 'download',
+      providerLabel: 'Partner Info',
+      enabled: true,
+      order: 2,
+    },
+  ],
   updatedAt: new Date().toISOString(),
 };
+
+export function checkIsPremiumActive(
+  user?: { isPremium?: boolean; premiumExpiresAt?: string | null } | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!user || user.isPremium !== true) return false;
+  if (!user.premiumExpiresAt || typeof user.premiumExpiresAt !== 'string') {
+    return false;
+  }
+  const expiresMs = new Date(user.premiumExpiresAt).getTime();
+  return Number.isFinite(expiresMs) && expiresMs > nowMs;
+}
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -365,8 +436,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Public User Account & Download History state
+  // Store ONLY the server-signed HMAC session token (never editable isPremium flags) so refresh always re-verifies with backend
   const [publicUser, setPublicUser] = useState<PublicUserProfile | null>(null);
-  const [userToken, setUserToken] = useState<string | null>(null);
+  const [userToken, setUserTokenState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('brother_store_user_token') || null;
+    } catch {
+      return null;
+    }
+  });
+  const setUserToken = useCallback((token: string | null) => {
+    setUserTokenState(token);
+    try {
+      if (token) {
+        localStorage.setItem('brother_store_user_token', token);
+      } else {
+        localStorage.removeItem('brother_store_user_token');
+      }
+    } catch {}
+  }, []);
   const [userDownloads, setUserDownloads] = useState<UserDownloadHistoryItem[]>(
     []
   );
@@ -917,11 +1005,80 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         const data = await res.json();
         if (data.user) setPublicUser(data.user);
         if (Array.isArray(data.downloads)) setUserDownloads(data.downloads);
+      } else if (res.status === 401) {
+        setPublicUser(null);
+        setUserToken(null);
       }
     } catch {
       // ignore
     }
   }, [userToken]);
+
+  // Re-verify server-side BIP/Premium status immediately on mount (if session token exists),
+  // when returning to tab/refocusing window, or when another tab refreshes auth/VIP state
+  useEffect(() => {
+    if (!userToken) return;
+    refreshUserDownloads();
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        refreshUserDownloads();
+      }
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'brother_store_user_token') {
+        if (!e.newValue) {
+          setPublicUser(null);
+          setUserTokenState(null);
+          setUserDownloads([]);
+        } else {
+          setUserTokenState(e.newValue);
+        }
+      } else if (e.key === 'brother_store_vip_sync_ts') {
+        refreshUserDownloads();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [userToken, refreshUserDownloads]);
+
+  // Centralized BIP/Premium expiration clock (fires exactly once at expiration, never polls)
+  const [premiumClockTick, setPremiumClockTick] = useState<number>(0);
+  useEffect(() => {
+    if (!publicUser?.isPremium || !publicUser?.premiumExpiresAt) return;
+    const expiresMs = new Date(publicUser.premiumExpiresAt).getTime();
+    if (!Number.isFinite(expiresMs)) return;
+    const remaining = expiresMs - Date.now();
+    if (remaining <= 0) return;
+    // Cap setTimeout to max safe 32-bit int (~24.8 days)
+    const delay = Math.min(remaining + 250, 2147483000);
+    const timer = window.setTimeout(() => {
+      setPremiumClockTick((t) => t + 1);
+      refreshUserDownloads();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [publicUser?.isPremium, publicUser?.premiumExpiresAt, premiumClockTick, refreshUserDownloads]);
+
+  const isPremiumActive = useMemo(() => {
+    void premiumClockTick;
+    return checkIsPremiumActive(publicUser, Date.now());
+  }, [publicUser, premiumClockTick]);
+
+  const isAdminRoutePath =
+    currentPath.startsWith('/admin') ||
+    currentPath.startsWith('/brother-control-portal') ||
+    currentPath.startsWith('/secure-admin-portal');
+
+  const shouldShowAds = useMemo(() => {
+    if (isAdminRoutePath) return false;
+    if (isPremiumActive) return false;
+    return Boolean(adSettings?.enabled);
+  }, [isAdminRoutePath, isPremiumActive, adSettings?.enabled]);
 
   const clearUserDownloads = useCallback(async () => {
     if (!userToken) return;
@@ -1128,6 +1285,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       signOutAdmin,
       adminFetch,
       publicUser,
+      isPremiumActive,
+      shouldShowAds,
       userToken,
       userDownloads,
       authModalOpen,
@@ -1190,6 +1349,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       signOutAdmin,
       adminFetch,
       publicUser,
+      isPremiumActive,
+      shouldShowAds,
       userToken,
       userDownloads,
       authModalOpen,

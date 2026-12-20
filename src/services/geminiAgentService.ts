@@ -153,6 +153,19 @@ function formatGeminiErrorMessage(err: any): { status: number; message: string }
   };
 }
 
+export interface ActiveDownloadContext {
+  appName?: string;
+  fileName?: string;
+  status?: string;
+  bytesSent?: number;
+  totalBytes?: number;
+  percent?: number | null;
+  speedBps?: number;
+  etaSeconds?: number | null;
+  trackingMode?: string;
+  error?: string;
+}
+
 async function loadCatalogContext() {
   const store = await getCatalogStore();
   const publishedApps = (store.apps || []).filter((a) => a.status === 'published');
@@ -178,29 +191,44 @@ async function loadCatalogContext() {
     const pkgFormat: 'apk' | 'xapk_split' =
       latestRel?.packageFormat === 'xapk_split' ? 'xapk_split' : 'apk';
 
+    const realFileSize =
+      latestRel?.fileSize && latestRel.fileSize > 0 ? latestRel.fileSize : 0;
+    const realRating =
+      app.verifiedRating !== null &&
+      app.verifiedRating !== undefined &&
+      Number(app.verifiedRating) > 0
+        ? Number(app.verifiedRating)
+        : 0;
+
     return {
       id: app.id,
       slug: app.slug,
       name: app.name,
       nameBn: app.nameBn,
       packageName: app.packageName,
-      shortDescription: app.shortDescription,
-      shortDescriptionBn: app.shortDescriptionBn,
+      shortDescription: app.shortDescription || '',
+      shortDescriptionBn: app.shortDescriptionBn || '',
+      description: app.description || '',
       isGame: app.appType === 'game',
-      isFeatured: app.isFeatured,
-      isTrending: app.downloadCount > 10000,
-      rating: Number(app.verifiedRating || 4.8),
-      totalDownloads: app.downloadCount,
-      iconUrl: app.iconKey,
-      developerName: dev?.name || 'Verified Studio',
-      categories: cats.join(', '),
-      versionName: latestRel?.versionName || '1.0.0',
-      versionCode: latestRel?.versionCode || 100,
-      fileSize: latestRel?.fileSize || 45000000,
-      fileSizeFormatted: formatBytesReadable(latestRel?.fileSize || 45000000),
+      isFeatured: Boolean(app.isFeatured),
+      totalDownloads: Number(app.downloadCount || 0),
+      rating: realRating,
+      iconUrl: app.iconKey || null,
+      developerName: dev?.name || 'Unavailable',
+      categories: cats.join(', ') || 'Unavailable',
+      versionName: latestRel?.versionName || 'Unavailable',
+      versionCode: latestRel?.versionCode || null,
+      fileSize: realFileSize,
+      fileSizeFormatted:
+        realFileSize > 0 ? formatBytesReadable(realFileSize) : 'Unavailable',
       packageFormat: pkgFormat,
-      minAndroid: latestRel?.minimumAndroidVersion || '8.0',
+      minAndroid: latestRel?.minimumAndroidVersion || 'Unavailable',
+      targetAndroid: latestRel?.targetAndroidVersion || 'Unavailable',
+      updatedAt: latestRel?.publishedAt || app.updatedAt || 'Unavailable',
+      installNotes: latestRel?.installNotes || 'Unavailable',
+      changelog: latestRel?.changelog || '',
       sha256: latestRel?.sha256 || '',
+      externalDownloadUrl: latestRel?.externalDownloadUrl || null,
       hasExternalMediaFireLink: Boolean(latestRel?.externalDownloadUrl),
     };
   });
@@ -208,12 +236,18 @@ async function loadCatalogContext() {
   const catalogSummaryText = catalogItems
     .map(
       (item, idx) =>
-        `${idx + 1}. ${item.name} (${item.nameBn || item.name}) | Route: /app/${item.slug} | Package: ${item.packageName} | Type: ${
+        `${idx + 1}. ${item.name}${item.nameBn ? ` (${item.nameBn})` : ''} | Route: /app/${item.slug} | Package: ${item.packageName} | Type: ${
           item.isGame ? 'Game' : 'App'
-        } | Format: ${item.packageFormat === 'xapk_split' ? 'XAPK Split' : 'Standard APK'} | Version: v${
-          item.versionName
-        } | Size: ${item.fileSizeFormatted} | Android: ${item.minAndroid}+ | Rating: ${item.rating}★ | Developer: ${
-          item.developerName
+        } | Format: ${item.packageFormat === 'xapk_split' ? 'XAPK Split' : 'APK'} | Version: ${
+          item.versionName === 'Unavailable' ? 'Unavailable' : `v${item.versionName}`
+        } | Size: ${item.fileSizeFormatted} | Min Android: ${
+          item.minAndroid === 'Unavailable' ? 'Unavailable' : `${item.minAndroid}+`
+        } | Updated: ${item.updatedAt} | Rating: ${
+          item.rating > 0 ? `${item.rating}` : 'Unavailable'
+        } | Developer: ${item.developerName} | External/MediaFire Link: ${
+          item.externalDownloadUrl ? item.externalDownloadUrl : 'Unavailable'
+        } | Summary: ${item.shortDescription || 'Unavailable'}${
+          item.installNotes !== 'Unavailable' ? ` | Notes: ${item.installNotes}` : ''
         }`
     )
     .join('\n');
@@ -223,15 +257,15 @@ async function loadCatalogContext() {
 
 export async function buildLiveSystemInstruction(lang: 'en' | 'bn'): Promise<string> {
   const { catalogSummaryText } = await loadCatalogContext();
-  return `You are Google Gemini inside Brother Store (brother.store) — a warm, highly intelligent, fluent multilingual voice and text assistant.
-CRITICAL RULES:
-- Respond naturally, accurately, and concisely in the exact language the user speaks or writes (Bengali, English, Hindi, Urdu, Arabic, or any global language). For Bengali speakers, use natural, polite, everyday Bengali.
-- You can answer BOTH general-world knowledge questions (coding, science, writing, study, math, tech, daily advice, translations) AND Brother Store marketplace questions!
-- Brother Store Info:
-  * Verified Android APK & XAPK marketplace with SHA-256 checksum security checks.
-  * Download Gate: Standard users watch 2 sponsor video ads (20 seconds each) on an app page to unlock verified APK download, OR users can unlock ad-free VIP Pro at /pro-activation via bKash, Nagad, Rocket, Upay, Crypto, or Promo Code.
-- Live Catalog (${catalogSummaryText ? 'Active Apps' : 'Clean Catalog'}):
-${catalogSummaryText || 'No third-party apps published right now; admins can publish new apps from /admin.'}`;
+  return `You are Google Gemini inside Brother Store RK (brother.store) — a helpful, accurate, multilingual assistant supporting Bengali, English, and Banglish.
+STRICT GROUNDING RULES:
+- Respond naturally and concisely in the exact language the user uses (English, Bengali, or Banglish).
+- For any Brother Store app details (version, file size, Android requirement, features, update date, rating, download link), ONLY use data present in the Live Database Catalog below.
+- If a detail is marked "Unavailable" or not listed, explicitly say it is not available in the store database right now — NEVER guess, invent, or fabricate app info, links, ratings, or download speeds.
+- Download info: On each app page (/app/<slug>), users can start a verified download via the Download Manager. Direct server streams show real progress; MediaFire landing pages open directly in Chrome without fake speed/percentage.
+- Language preference fallback: ${lang === 'bn' ? 'Bengali' : 'English'}.
+- Live Published Catalog:
+${catalogSummaryText || 'No apps are currently published in the database.'}`;
 }
 
 export async function askBrotherStoreAiAgent(params: {
@@ -240,12 +274,14 @@ export async function askBrotherStoreAiAgent(params: {
   lang?: 'en' | 'bn';
   mode?: GeminiChatMode;
   useSearch?: boolean;
+  activeDownload?: ActiveDownloadContext | null;
 }): Promise<AiAgentResponse> {
   const userMessage = (params.message || '').trim();
   const lang = params.lang || 'bn';
   const mode: GeminiChatMode = params.mode || 'hydrogen';
-  const useSearch = params.useSearch !== false; // Google Search grounding enabled by default on hydrogen
+  const useSearch = params.useSearch === true;
   const rawHistory = Array.isArray(params.history) ? params.history.slice(-14) : [];
+  const activeDl = params.activeDownload || null;
 
   const { ai } = ensureClients();
   const { catalogItems, catalogSummaryText } = await loadCatalogContext();
@@ -293,98 +329,118 @@ export async function askBrotherStoreAiAgent(params: {
     rating: item.rating,
   }));
 
-  const systemInstruction = `You are Google Gemini — an intelligent, helpful, multilingual AI assistant integrated into Brother Store (brother.store).
+  const activeDownloadBlock =
+    activeDl && activeDl.status
+      ? `\nLIVE ACTIVE DOWNLOAD STATUS (ONLY quote exact values below, never invent missing speed/progress):\n- App/File: ${
+          activeDl.appName || activeDl.fileName || 'Unknown'
+        }\n- Status: ${activeDl.status}\n- Mode: ${
+          activeDl.trackingMode || 'Unavailable'
+        }\n- Progress: ${
+          typeof activeDl.percent === 'number'
+            ? `${activeDl.percent}%`
+            : 'Unavailable (external link or total size unknown)'
+        }\n- Transferred: ${
+          activeDl.bytesSent ? formatBytesReadable(activeDl.bytesSent) : 'Unavailable'
+        } / ${
+          activeDl.totalBytes ? formatBytesReadable(activeDl.totalBytes) : 'Unavailable'
+        }\n- Speed: ${
+          activeDl.speedBps && activeDl.speedBps > 0
+            ? `${(activeDl.speedBps / 1024).toFixed(1)} KB/s`
+            : 'Unavailable'
+        }${activeDl.error ? `\n- Error: ${activeDl.error}` : ''}`
+      : '';
 
-CORE CAPABILITIES & BEHAVIOR:
-1. FULL GENERAL INTELLIGENCE + STORE EXPERTISE:
-   - Answer ANY question the user asks just like Google Gemini: coding, troubleshooting, science, math, writing, translation, general knowledge, current facts (using Google Search when needed), Android tips, AND Brother Store marketplace assistance.
-   - Always respond in the same language the user uses (Bengali / বাংলা, English, Hindi, Arabic, Spanish, etc.). If the user writes Banglish, reply in clean Bengali or friendly Banglish as appropriate.
-2. BROTHER STORE CONTEXT:
-   - Brother Store is an Android APK & XAPK app store where every package goes through binary verification and SHA-256 checksum checks.
-   - Download Flow: On an app page (/app/<slug>), standard users complete 2 sponsor video ads (20 seconds each) to unlock direct high-speed download. VIP/Pro members (/pro-activation) get instant ad-free downloads (supports bKash, Nagad, Rocket, Upay, Crypto, and Promo Codes).
-   - Live Published Catalog (${catalogItems.length} items):
-${catalogSummaryText || 'No custom apps currently published; admins can publish releases at /admin.'}
-3. FORMATTING:
-   - Use clean Markdown headings (###), bullet points (* ), bold key phrases (**...**), and concise, easy-to-scan steps.`;
+  const systemInstruction = `You are Google Gemini — the intelligent, truthful AI assistant inside Brother Store RK (brother.store).
 
+CORE RULES (STRICT):
+1. LANGUAGE:
+   - Always understand and reply in the user's language: English, Bengali (বাংলা), or Banglish (natural Bengali/Banglish matching their style).
+2. STRICT DATABASE GROUNDING (NO HALLUCINATIONS):
+   - Only report Brother Store app details (names, versions, file sizes, Android versions, descriptions, features, update dates, ratings, download links) that explicitly appear in the LIVE PUBLISHED CATALOG below.
+   - If a requested app or field is missing or marked "Unavailable", clearly state that it is not available in the store database right now. Never invent fake versions, sizes, ratings, links, or dates.
+3. DOWNLOAD HELP:
+   - Explain clearly how to download via the app page (/app/<slug>) using the Download Manager.
+   - If the user asks about their current download and LIVE ACTIVE DOWNLOAD STATUS is provided below, report only those exact metrics. Never fabricate speed or percentage.
+4. FORMATTING:
+   - Keep answers concise, structured, and easy to scan using Markdown bullets (* ) and bold (**...**).
+
+LIVE PUBLISHED CATALOG (${catalogItems.length} apps):
+${catalogSummaryText || 'No apps are currently published in the Brother Store RK database.'}${activeDownloadBlock}`;
+
+  // Free-tier-safe models only
   const selectedModel =
-    mode === 'fast' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
+    mode === 'fast'
+      ? 'gemini-3.5-flash-lite'
+      : mode === 'thinking'
+      ? 'gemini-4-hydrogen'
+      : 'gemini-helium';
 
-  const chatConfig: Record<string, any> = {
-    systemInstruction,
+  // Build stateless Interactions API turn list from history + current prompt
+  const inputSteps: Array<Record<string, any>> = [];
+  for (const h of rawHistory) {
+    const text = String(h?.text || '').trim();
+    if (!text) continue;
+    const stepType = h.role === 'model' ? 'model_output' : 'user_input';
+    if (inputSteps.length === 0 && stepType === 'model_output') continue;
+    inputSteps.push({
+      type: stepType,
+      content: [{ type: 'text', text }],
+    });
+  }
+
+  // Avoid duplicating the current user prompt if caller already appended it
+  const lastStep = inputSteps[inputSteps.length - 1];
+  if (
+    lastStep &&
+    lastStep.type === 'user_input' &&
+    lastStep.content?.[0]?.text === userMessage
+  ) {
+    inputSteps.pop();
+  }
+
+  inputSteps.push({
+    type: 'user_input',
+    content: [{ type: 'text', text: userMessage }],
+  });
+
+  const interactionPayload: Record<string, any> = {
+    model: selectedModel,
+    input: inputSteps,
+    system_instruction: systemInstruction,
+    store: false,
   };
 
-  if (selectedModel === 'gemini-4-hydrogen') {
-    if (mode === 'thinking') {
-      chatConfig.thinkingConfig = {
-        thinkingLevel: ThinkingLevel.HIGH,
-      };
-    }
-    if (useSearch) {
-      chatConfig.tools = [{ googleSearch: {} }];
-    }
+  if (mode === 'thinking' && selectedModel === 'gemini-4-hydrogen') {
+    interactionPayload.generation_config = { thinking_level: 'high' };
   }
 
-  // Ensure alternating user/model history starts on user and ends before current user message
-  const normalizedHistory: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
-  for (const h of rawHistory) {
-    if (!h?.text?.trim()) continue;
-    const role = h.role === 'model' ? 'model' : 'user';
-    if (normalizedHistory.length === 0 && role === 'model') continue;
-    if (
-      normalizedHistory.length > 0 &&
-      normalizedHistory[normalizedHistory.length - 1].role === role
-    ) {
-      normalizedHistory[normalizedHistory.length - 1].parts[0].text += `\n${h.text.trim()}`;
-    } else {
-      normalizedHistory.push({
-        role,
-        parts: [{ text: h.text.trim() }],
-      });
-    }
-  }
-
-  // If the caller accidentally included the current user message at the tail of history, strip it
-  const lastHist = normalizedHistory[normalizedHistory.length - 1];
-  if (
-    lastHist &&
-    lastHist.role === 'user' &&
-    lastHist.parts[0].text.trim() === userMessage
-  ) {
-    normalizedHistory.pop();
-  }
-  if (
-    normalizedHistory.length > 0 &&
-    normalizedHistory[normalizedHistory.length - 1].role === 'user'
-  ) {
-    normalizedHistory.pop();
+  if (useSearch && selectedModel !== 'gemini-3.5-flash-lite') {
+    interactionPayload.tools = [{ type: 'google_search' }];
   }
 
   try {
-    const chat = ai.chats.create({
-      model: selectedModel,
-      history: normalizedHistory,
-      config: chatConfig,
-    });
-
-    const response = await chat.sendMessage({ message: userMessage });
-    const replyText = (response.text || '').trim();
+    const interaction: any = await ai.interactions.create(interactionPayload as any);
+    const replyText = String(interaction?.output_text || '').trim();
 
     if (!replyText) {
       throw new Error('Gemini returned an empty response. Please try again.');
     }
 
-    // Extract Google Search Grounding URLs if present
-    const rawChunks =
-      response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    // Extract URL citations from Interactions API steps if search grounding ran
     const seenUris = new Set<string>();
     const groundingSources: GroundingSourceItem[] = [];
-    for (const chunk of rawChunks as any[]) {
-      const uri = chunk?.web?.uri;
-      const title = chunk?.web?.title || uri;
-      if (uri && !seenUris.has(uri)) {
-        seenUris.add(uri);
-        groundingSources.push({ title, uri });
+    for (const step of interaction?.steps || []) {
+      for (const part of step?.content || []) {
+        for (const ann of part?.annotations || []) {
+          const uri = ann?.url || ann?.uri;
+          if (uri && !seenUris.has(uri)) {
+            seenUris.add(uri);
+            groundingSources.push({
+              title: ann?.title || uri,
+              uri,
+            });
+          }
+        }
       }
     }
 

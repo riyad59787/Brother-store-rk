@@ -3,46 +3,103 @@
   "entities": {
     "WishlistItem": {
       "title": "WishlistItem",
-      "description": "An app saved to a user's personal wishlist collection",
+      "description": "An app saved to an authenticated user's personal wishlist subcollection",
       "type": "object",
       "properties": {
         "appId": { "type": "number", "description": "Numeric app ID" },
-        "appSlug": { "type": "string", "description": "Unique app slug" },
-        "name": { "type": "string", "description": "App display name" },
-        "nameBn": { "type": "string", "description": "Bengali display name" },
-        "iconUrl": { "type": "string", "description": "App icon URL" },
-        "packageName": { "type": "string", "description": "Android package name" },
-        "appType": { "type": "string", "description": "app or game" },
-        "shortDescription": { "type": "string", "description": "Brief summary" },
-        "addedAt": { "type": "string", "description": "ISO timestamp when added" },
-        "userId": { "type": "string", "description": "Firebase Auth UID or local user ID" }
+        "appSlug": { "type": "string", "description": "Unique app slug", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "description": "App display name", "minLength": 1, "maxLength": 160 },
+        "nameBn": { "type": "string", "description": "Bengali display name", "maxLength": 160 },
+        "iconUrl": { "type": "string", "description": "App icon URL", "maxLength": 500 },
+        "packageName": { "type": "string", "description": "Android package name", "maxLength": 160 },
+        "appType": { "type": "string", "description": "app or game", "enum": ["app", "game"] },
+        "shortDescription": { "type": "string", "description": "Brief summary", "maxLength": 400 },
+        "versionName": { "type": "string", "description": "Release version name", "maxLength": 40 },
+        "packageFormat": { "type": "string", "description": "apk or xapk_split", "maxLength": 32 },
+        "addedAt": { "type": "string", "description": "ISO timestamp when added", "minLength": 10, "maxLength": 40 },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID", "minLength": 1, "maxLength": 128 }
       },
-      "required": ["appSlug", "name", "userId"]
+      "required": ["appSlug", "name", "userId", "addedAt"]
     },
     "AppReview": {
       "title": "AppReview",
-      "description": "User star rating and text feedback for an app",
+      "description": "Public user star rating and comment for an app (PII emails excluded)",
       "type": "object",
       "properties": {
-        "appSlug": { "type": "string", "description": "App slug" },
+        "appSlug": { "type": "string", "description": "App slug", "minLength": 1, "maxLength": 128 },
         "rating": { "type": "number", "description": "Star rating 1 to 5" },
-        "userName": { "type": "string", "description": "Reviewer display name" },
-        "userEmail": { "type": "string", "description": "Reviewer email or masked identifier" },
-        "comment": { "type": "string", "description": "Optional textual feedback" },
-        "userId": { "type": "string", "description": "User UID or anonymous client ID" },
-        "createdAt": { "type": "string", "description": "ISO creation timestamp" }
+        "userName": { "type": "string", "description": "Reviewer display name", "minLength": 1, "maxLength": 80 },
+        "comment": { "type": "string", "description": "Review text", "maxLength": 1200 },
+        "userId": { "type": "string", "description": "Reviewer Firebase Auth UID", "minLength": 1, "maxLength": 128 },
+        "adminReply": { "type": "string", "description": "Verified admin reply", "maxLength": 800 },
+        "adminRepliedAt": { "type": "string", "description": "ISO timestamp of admin reply", "maxLength": 40 },
+        "createdAt": { "type": "string", "description": "ISO creation timestamp", "minLength": 10, "maxLength": 40 }
       },
-      "required": ["appSlug", "rating", "userName"]
+      "required": ["appSlug", "rating", "userName", "comment", "userId", "createdAt"]
+    },
+    "PublishedApp": {
+      "title": "PublishedApp",
+      "description": "Admin-managed app catalog entry mirrored to Firestore for read scaling",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "nameBn": { "type": "string", "maxLength": 160 },
+        "packageName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "developerId": { "type": "number" },
+        "appType": { "type": "string", "enum": ["app", "game"] },
+        "shortDescription": { "type": "string", "maxLength": 400 },
+        "shortDescriptionBn": { "type": "string", "maxLength": 400 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "descriptionBn": { "type": "string", "maxLength": 4000 },
+        "iconKey": { "type": "string", "maxLength": 300 },
+        "iconUrl": { "type": "string", "maxLength": 500 },
+        "bannerKey": { "type": "string", "maxLength": 300 },
+        "downloadUrl": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["draft", "published", "unpublished", "archived"] },
+        "sourceType": { "type": "string", "maxLength": 60 },
+        "sourceUrl": { "type": "string", "maxLength": 800 },
+        "versionName": { "type": "string", "maxLength": 40 },
+        "fileSizeMb": { "type": "number" },
+        "redistributionAuthorized": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "syncedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["slug", "name", "packageName", "status"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator lookup document managed server-side",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "reviewer"] }
+      },
+      "required": ["uid", "role"]
     }
   },
   "firestore": {
+    "/admins/{adminUid}": {
+      "schema": "AdminUser",
+      "description": "Trusted administrator role registry"
+    },
     "/users/{userId}/wishlist/{appSlug}": {
       "schema": "WishlistItem",
-      "description": "User saved apps wishlist"
+      "description": "Owner-isolated saved apps wishlist"
+    },
+    "/apps/{appSlug}": {
+      "schema": "PublishedApp",
+      "description": "Publicly readable app metadata (admin write only)"
     },
     "/apps/{appSlug}/reviews/{reviewId}": {
       "schema": "AppReview",
-      "description": "Public community ratings and reviews for apps"
+      "description": "Public ratings and reviews without PII emails"
+    },
+    "/published_apps/{appId}": {
+      "schema": "PublishedApp",
+      "description": "Published catalog mirror (public read, admin write only)"
     }
   }
 }

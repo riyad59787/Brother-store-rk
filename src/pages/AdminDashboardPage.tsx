@@ -43,7 +43,7 @@ import {
   Gift,
   Ticket,
 } from 'lucide-react';
-import { useApp } from '../context/AppContext.tsx';
+import { useApp, RotationAdItem } from '../context/AppContext.tsx';
 import { formatBytes } from '../i18n/translations.ts';
 import {
   MethodEditorCard,
@@ -85,6 +85,7 @@ export const AdminDashboardPage: React.FC = () => {
     | 'takedowns'
     | 'reviews'
     | 'vip_payments'
+    | 'bip_users'
     | 'pro_promo_inbox'
   >('apps');
   const [copiedPublishHtml, setCopiedPublishHtml] = useState<boolean>(false);
@@ -156,6 +157,18 @@ export const AdminDashboardPage: React.FC = () => {
   const [syncingCms, setSyncingCms] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // Persistence Backup, Trash Recovery & VIP Users Management State
+  const [trashOpen, setTrashOpen] = useState<boolean>(false);
+  const [trashItems, setTrashItems] = useState<any[]>([]);
+  const [loadingTrash, setLoadingTrash] = useState<boolean>(false);
+  const [backupBusy, setBackupBusy] = useState<boolean>(false);
+  const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [vipUsers, setVipUsers] = useState<any[]>([]);
+  const [loadingVipUsers, setLoadingVipUsers] = useState<boolean>(false);
+  const [vipUserActionKey, setVipUserActionKey] = useState<string | null>(null);
+  const [newVipEmail, setNewVipEmail] = useState<string>('');
+  const [newVipPlan, setNewVipPlan] = useState<'7d' | '30d' | '365d'>('30d');
 
   // Inline Delete Confirmation State (avoids window.confirm)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -267,7 +280,33 @@ export const AdminDashboardPage: React.FC = () => {
       adSettings.bannerAdSubtitle ||
       '২০ সেকেন্ডের ২টি স্পনসর ভিডিও অ্যাড সম্পন্ন করে সরাসরি হাই-স্পিড APK ডাউনলোড আনলক করুন।',
     bannerAdCtaText: adSettings.bannerAdCtaText || 'Visit Sponsor Offer',
+    topAdsEnabled: adSettings.topAdsEnabled ?? true,
+    topAdsLimit: Math.min(3, Math.max(1, Number(adSettings.topAdsLimit ?? 3))),
+    downloadAdsEnabled: adSettings.downloadAdsEnabled ?? true,
+    downloadAdsIntervalSeconds: Math.min(
+      8,
+      Math.max(5, Number(adSettings.downloadAdsIntervalSeconds ?? 6))
+    ),
+    rotationAds: Array.isArray(adSettings.rotationAds)
+      ? adSettings.rotationAds
+      : ([] as RotationAdItem[]),
   });
+  const [newRotAd, setNewRotAd] = useState<Omit<RotationAdItem, 'id'>>({
+    title: '',
+    subtitle: '',
+    ctaText: 'Learn More',
+    targetUrl: 'https://',
+    imageUrl: '',
+    placement: 'top',
+    providerLabel: 'Sponsored',
+    enabled: true,
+    order: 1,
+  });
+  const [previewRotIdx, setPreviewRotIdx] = useState(0);
+  const [releaseLinkDrafts, setReleaseLinkDrafts] = useState<Record<number, string>>({});
+  const [releaseLinkStatus, setReleaseLinkStatus] = useState<
+    Record<number, { busy?: boolean; message?: string; ok?: boolean }>
+  >({});
 
   useEffect(() => {
     updatePageSeo({
@@ -330,6 +369,25 @@ export const AdminDashboardPage: React.FC = () => {
           bannerAdTitle: data.adSettings.bannerAdTitle || '',
           bannerAdSubtitle: data.adSettings.bannerAdSubtitle || '',
           bannerAdCtaText: data.adSettings.bannerAdCtaText || '',
+          topAdsEnabled:
+            data.adSettings.topAdsEnabled !== undefined
+              ? Boolean(data.adSettings.topAdsEnabled)
+              : true,
+          topAdsLimit: Math.min(
+            3,
+            Math.max(1, Number(data.adSettings.topAdsLimit ?? 3))
+          ),
+          downloadAdsEnabled:
+            data.adSettings.downloadAdsEnabled !== undefined
+              ? Boolean(data.adSettings.downloadAdsEnabled)
+              : true,
+          downloadAdsIntervalSeconds: Math.min(
+            8,
+            Math.max(5, Number(data.adSettings.downloadAdsIntervalSeconds ?? 6))
+          ),
+          rotationAds: Array.isArray(data.adSettings.rotationAds)
+            ? data.adSettings.rotationAds
+            : [],
         });
       }
       if (data.apps && data.apps.length > 0) {
@@ -341,6 +399,158 @@ export const AdminDashboardPage: React.FC = () => {
       setLoadingData(false);
     }
   }, [adminProfile, adminFetch]);
+
+  const loadTrashItems = useCallback(async () => {
+    if (!adminProfile) return;
+    try {
+      setLoadingTrash(true);
+      const res = await adminFetch('/api/admin/apps/trash');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.items)) {
+        setTrashItems(data.items);
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setLoadingTrash(false);
+    }
+  }, [adminProfile, adminFetch]);
+
+  const handleRestoreTrashedApp = async (appId: number) => {
+    try {
+      setDataError(null);
+      const res = await adminFetch(`/api/admin/apps/trash/${appId}/restore`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to restore app');
+      setStatusMessage(`Restored "${data.app?.name || appId}" from Trash.`);
+      await Promise.all([loadTrashItems(), loadDashboard()]);
+    } catch (err: any) {
+      setDataError(err.message);
+    }
+  };
+
+  const handlePurgeTrashedApp = async (appId: number) => {
+    try {
+      setDataError(null);
+      const res = await adminFetch(`/api/admin/apps/trash/${appId}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to delete app forever');
+      setStatusMessage(`Permanently removed "${data.app?.name || appId}" from Trash.`);
+      await Promise.all([loadTrashItems(), loadDashboard()]);
+    } catch (err: any) {
+      setDataError(err.message);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      setBackupBusy(true);
+      setDataError(null);
+      const res = await adminFetch('/api/admin/backup/export');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Backup export failed');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `brother-store-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatusMessage(
+        `Exported backup successfully (${data.counts?.apps ?? 0} apps, ${data.counts?.releases ?? 0} releases).`
+      );
+    } catch (err: any) {
+      setDataError(err.message);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setBackupBusy(true);
+      setDataError(null);
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await adminFetch('/api/admin/backup/import', {
+        method: 'POST',
+        body: JSON.stringify(parsed),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Backup import failed');
+      setStatusMessage(
+        `Backup merged safely: +${data.addedApps || 0} new apps, ${data.updatedApps || 0} updated apps, +${data.addedReleases || 0} releases.`
+      );
+      await loadDashboard();
+    } catch (err: any) {
+      setDataError(err.message || 'Invalid backup JSON file.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const loadVipUsers = useCallback(async () => {
+    if (!adminProfile) return;
+    try {
+      setLoadingVipUsers(true);
+      const res = await adminFetch('/api/admin/users');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to load users');
+      setVipUsers(Array.isArray(data.users) ? data.users : []);
+    } catch (err: any) {
+      setDataError(err.message);
+    } finally {
+      setLoadingVipUsers(false);
+    }
+  }, [adminProfile, adminFetch]);
+
+  const handleAdminVipAction = async (
+    email: string,
+    action: 'activate' | 'deactivate',
+    plan: '7d' | '30d' | '365d' = '30d'
+  ) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setDataError('Please enter a valid user email address.');
+      return;
+    }
+    try {
+      setVipUserActionKey(`${cleanEmail}:${action}`);
+      setDataError(null);
+      const res = await adminFetch('/api/admin/users/premium', {
+        method: 'PATCH',
+        body: JSON.stringify({ email: cleanEmail, action, plan }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to update VIP status');
+      setStatusMessage(
+        action === 'activate'
+          ? `Activated VIP (${plan}) for ${cleanEmail}. Ads are now disabled for this account.`
+          : `Deactivated VIP for ${cleanEmail}. Standard ads are restored.`
+      );
+      setNewVipEmail('');
+      await loadVipUsers();
+    } catch (err: any) {
+      setDataError(err.message);
+    } finally {
+      setVipUserActionKey(null);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'bip_users' && adminProfile) {
+      loadVipUsers();
+    }
+  }, [activeTab, adminProfile, loadVipUsers]);
 
   const handleSaveAdSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1025,16 +1235,23 @@ export const AdminDashboardPage: React.FC = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save app');
 
-      // Persist to Cloud Firestore and LocalStorage backup immediately
+      // Persist to Cloud Firestore and LocalStorage backup immediately and report honest sync outcome
+      let cloudNote = '';
       if (data.app) {
-        await persistAppToCloudAndLocal(data.app);
+        const cloudRes = await persistAppToCloudAndLocal(data.app);
+        cloudNote = cloudRes.cloudSynced
+          ? ' · Firestore synced'
+          : ` · Firestore pending (${cloudRes.error || 'requires verified Google admin login'})`;
       }
 
+      const pgNote = data.app?.cmsSync?.postgresSynced
+        ? ' · PostgreSQL saved'
+        : '';
       const syncNote = data.app?.cmsSync?.message
         ? ` — ${data.app.cmsSync.message}`
         : '';
       setStatusMessage(
-        `Saved & Published "${data.app.name}" (v${appForm.versionName}) [${data.app.status.toUpperCase()}]${syncNote}`
+        `Saved & Published "${data.app.name}" (v${appForm.versionName}) [${data.app.status.toUpperCase()}]${pgNote}${cloudNote}${syncNote}`
       );
       setShowAppForm(false);
       await loadDashboard();
@@ -1649,15 +1866,61 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
             <span
               className={
+                cmsStatus.postgresConnected
+                  ? 'text-emerald-400 font-semibold'
+                  : 'text-amber-400'
+              }
+            >
+              {cmsStatus.postgresConnected
+                ? 'PostgreSQL Connected'
+                : 'PostgreSQL Offline (Local JSON fallback)'}
+            </span>
+            <span className="text-slate-600">·</span>
+            <span
+              className={
                 cmsStatus.githubSyncConfigured
                   ? 'text-emerald-400'
                   : 'text-slate-400'
               }
             >
               {cmsStatus.githubSyncConfigured
-                ? `GitHub Repo Sync Active (${cmsStatus.githubRepo}@${cmsStatus.githubBranch})`
-                : 'Local Server Git JSON Active (Set GITHUB_TOKEN & GITHUB_REPO in .env for remote GitHub auto-commits)'}
+                ? `GitHub Sync (${cmsStatus.githubRepo})`
+                : 'Local JSON Active'}
             </span>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={handleExportBackup}
+              className="px-2.5 py-1 rounded-lg border border-slate-700 hover:border-emerald-500/60 text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
+            >
+              Export Backup
+            </button>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => backupFileInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-lg border border-slate-700 hover:border-cyan-500/60 text-slate-200 hover:text-cyan-300 transition-colors cursor-pointer"
+            >
+              Import Backup
+            </button>
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleImportBackupFile}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setTrashOpen(true);
+                loadTrashItems();
+              }}
+              className="px-2.5 py-1 rounded-lg border border-slate-700 hover:border-amber-500/60 text-slate-200 hover:text-amber-300 transition-colors cursor-pointer inline-flex items-center gap-1"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Trash ({cmsStatus.trashCount || 0})</span>
+            </button>
           </div>
         </div>
       )}
@@ -1681,6 +1944,10 @@ export const AdminDashboardPage: React.FC = () => {
             {
               id: 'vip_payments',
               label: `VIP Requests (${vipRequests.filter((r) => r.status === 'pending').length} Pending)`,
+            },
+            {
+              id: 'bip_users',
+              label: `VIP Users (${vipUsers.filter((u) => u.isPremiumActive).length} Active)`,
             },
             {
               id: 'ads',
@@ -2798,6 +3065,328 @@ export const AdminDashboardPage: React.FC = () => {
               />
             </div>
 
+            {/* Advertisement Rotation System (Top max 3 + Download 5-8s) */}
+            <div className="p-4 rounded-xl border border-violet-500/35 bg-violet-500/5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-violet-300 font-display flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-violet-400" />
+                    <span>Rotation Ads Manager (Top Banner &amp; Download Area)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Top placement displays up to 3 unique ads with zero layout shift. Download area ads rotate every 5–8 seconds separately from download buttons.
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/20 border border-violet-500/30 text-violet-200">
+                  {adForm.rotationAds.filter((x) => x.enabled).length} Active Ads
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <label className="p-3 rounded-lg border border-slate-800 bg-[#0B0F17] flex items-center justify-between gap-2 cursor-pointer">
+                  <span>Top Ad Rotator</span>
+                  <input
+                    type="checkbox"
+                    checked={adForm.topAdsEnabled}
+                    onChange={(e) =>
+                      setAdForm((p) => ({ ...p, topAdsEnabled: e.target.checked }))
+                    }
+                    className="w-4 h-4 accent-violet-500"
+                  />
+                </label>
+
+                <div className="p-3 rounded-lg border border-slate-800 bg-[#0B0F17] flex items-center justify-between gap-2">
+                  <span>Top Limit (1–3)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3}
+                    value={adForm.topAdsLimit}
+                    onChange={(e) =>
+                      setAdForm((p) => ({
+                        ...p,
+                        topAdsLimit: Math.min(3, Math.max(1, Number(e.target.value) || 1)),
+                      }))
+                    }
+                    className="w-16 px-2 py-1 rounded border border-slate-700 bg-slate-900 text-right font-mono"
+                  />
+                </div>
+
+                <label className="p-3 rounded-lg border border-slate-800 bg-[#0B0F17] flex items-center justify-between gap-2 cursor-pointer">
+                  <span>Download Ads</span>
+                  <input
+                    type="checkbox"
+                    checked={adForm.downloadAdsEnabled}
+                    onChange={(e) =>
+                      setAdForm((p) => ({
+                        ...p,
+                        downloadAdsEnabled: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-violet-500"
+                  />
+                </label>
+
+                <div className="p-3 rounded-lg border border-slate-800 bg-[#0B0F17] flex items-center justify-between gap-2">
+                  <span>Rotate Sec (5–8)</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={8}
+                    value={adForm.downloadAdsIntervalSeconds}
+                    onChange={(e) =>
+                      setAdForm((p) => ({
+                        ...p,
+                        downloadAdsIntervalSeconds: Math.min(
+                          8,
+                          Math.max(5, Number(e.target.value) || 6)
+                        ),
+                      }))
+                    }
+                    className="w-16 px-2 py-1 rounded border border-slate-700 bg-slate-900 text-right font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Existing Rotation Ads List */}
+              <div className="space-y-2">
+                {adForm.rotationAds.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl border grid grid-cols-1 lg:grid-cols-12 gap-2 items-center ${
+                      isDark
+                        ? 'bg-[#0B0F17] border-slate-800'
+                        : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="text"
+                      value={item.title}
+                      onChange={(e) =>
+                        setAdForm((p) => ({
+                          ...p,
+                          rotationAds: p.rotationAds.map((a) =>
+                            a.id === item.id ? { ...a, title: e.target.value } : a
+                          ),
+                        }))
+                      }
+                      placeholder="Ad Title"
+                      className="lg:col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={item.subtitle}
+                      onChange={(e) =>
+                        setAdForm((p) => ({
+                          ...p,
+                          rotationAds: p.rotationAds.map((a) =>
+                            a.id === item.id ? { ...a, subtitle: e.target.value } : a
+                          ),
+                        }))
+                      }
+                      placeholder="Subtitle"
+                      className="lg:col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={item.targetUrl}
+                      onChange={(e) =>
+                        setAdForm((p) => ({
+                          ...p,
+                          rotationAds: p.rotationAds.map((a) =>
+                            a.id === item.id ? { ...a, targetUrl: e.target.value } : a
+                          ),
+                        }))
+                      }
+                      placeholder="https:// or /path"
+                      className="lg:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent font-mono text-[11px]"
+                    />
+                    <select
+                      value={item.placement}
+                      onChange={(e) =>
+                        setAdForm((p) => ({
+                          ...p,
+                          rotationAds: p.rotationAds.map((a) =>
+                            a.id === item.id
+                              ? {
+                                  ...a,
+                                  placement: e.target.value as 'top' | 'download' | 'both',
+                                }
+                              : a
+                          ),
+                        }))
+                      }
+                      className="lg:col-span-1 px-2 py-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] text-[11px]"
+                    >
+                      <option value="top">Top</option>
+                      <option value="download">Download</option>
+                      <option value="both">Both</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={item.ctaText}
+                      onChange={(e) =>
+                        setAdForm((p) => ({
+                          ...p,
+                          rotationAds: p.rotationAds.map((a) =>
+                            a.id === item.id ? { ...a, ctaText: e.target.value } : a
+                          ),
+                        }))
+                      }
+                      placeholder="CTA"
+                      className="lg:col-span-1 px-2 py-1.5 rounded-lg border border-slate-700 bg-transparent text-[11px]"
+                    />
+                    <div className="lg:col-span-2 flex items-center justify-end gap-2">
+                      <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.enabled}
+                          onChange={(e) =>
+                            setAdForm((p) => ({
+                              ...p,
+                              rotationAds: p.rotationAds.map((a) =>
+                                a.id === item.id ? { ...a, enabled: e.target.checked } : a
+                              ),
+                            }))
+                          }
+                          className="accent-emerald-500"
+                        />
+                        <span>On</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRotIdx(idx)}
+                        className="px-2 py-1 rounded border border-violet-500/40 text-violet-300 text-[10px] hover:bg-violet-500/15 cursor-pointer"
+                      >
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAdForm((p) => ({
+                            ...p,
+                            rotationAds: p.rotationAds.filter((a) => a.id !== item.id),
+                          }))
+                        }
+                        className="p-1.5 rounded text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                        aria-label="Remove ad"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add New Rotation Ad */}
+              <div className="p-3 rounded-xl border border-dashed border-violet-500/40 bg-[#0B0F17]/60 space-y-2.5">
+                <div className="text-[11px] font-bold text-violet-300">Add New Rotation Ad</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={newRotAd.title}
+                    onChange={(e) => setNewRotAd((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="Headline / Sponsor Name"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newRotAd.subtitle}
+                    onChange={(e) => setNewRotAd((p) => ({ ...p, subtitle: e.target.value }))}
+                    placeholder="Short Description"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newRotAd.targetUrl}
+                    onChange={(e) => setNewRotAd((p) => ({ ...p, targetUrl: e.target.value }))}
+                    placeholder="Target URL (https:// or /route)"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent font-mono text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newRotAd.ctaText}
+                    onChange={(e) => setNewRotAd((p) => ({ ...p, ctaText: e.target.value }))}
+                    placeholder="Button Text (e.g. Visit Sponsor)"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent text-xs"
+                  />
+                  <select
+                    value={newRotAd.placement}
+                    onChange={(e) =>
+                      setNewRotAd((p) => ({
+                        ...p,
+                        placement: e.target.value as 'top' | 'download' | 'both',
+                      }))
+                    }
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] text-xs"
+                  >
+                    <option value="top">Top Banner Only</option>
+                    <option value="download">Download Area Only</option>
+                    <option value="both">Both Placements</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newRotAd.title.trim() || !newRotAd.targetUrl.trim()) return;
+                      const id = `rot-${Date.now()}`;
+                      setAdForm((p) => ({
+                        ...p,
+                        rotationAds: [
+                          ...p.rotationAds,
+                          {
+                            ...newRotAd,
+                            id,
+                            order: p.rotationAds.length + 1,
+                          },
+                        ],
+                      }));
+                      setNewRotAd({
+                        title: '',
+                        subtitle: '',
+                        ctaText: 'Learn More',
+                        targetUrl: 'https://',
+                        imageUrl: '',
+                        placement: 'top',
+                        providerLabel: 'Sponsored',
+                        enabled: true,
+                        order: 1,
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs cursor-pointer"
+                  >
+                    + Add Ad Slot
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Preview */}
+              {adForm.rotationAds[previewRotIdx] && (
+                <div className="p-3 rounded-xl border border-slate-700 bg-[#070B14] space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase text-slate-400">
+                    Live Preview ({adForm.rotationAds[previewRotIdx].placement})
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-300">
+                          {adForm.rotationAds[previewRotIdx].providerLabel || 'Sponsored'}
+                        </span>
+                        <span className="text-xs font-semibold text-white truncate">
+                          {adForm.rotationAds[previewRotIdx].title}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {adForm.rotationAds[previewRotIdx].subtitle}
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-lg bg-violet-500/20 border border-violet-400/40 text-violet-200 text-xs font-semibold shrink-0">
+                      {adForm.rotationAds[previewRotIdx].ctaText || 'Learn More'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800/70">
               <button
                 type="submit"
@@ -2810,6 +3399,159 @@ export const AdminDashboardPage: React.FC = () => {
               </button>
             </div>
           </form>
+
+          {/* MediaFire Download Links Quick Manager */}
+          <div className="pt-4 border-t border-slate-800/70 space-y-3 text-xs">
+            <div>
+              <h3 className="text-sm font-bold font-display text-cyan-300">
+                MediaFire Download Links Manager
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Inspect whether an existing MediaFire URL supports direct binary streaming or falls back honestly, and update links without leaving this tab.
+              </p>
+            </div>
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {(dashboardData?.recentReleases || []).map((rel: any) => {
+                const draft =
+                  releaseLinkDrafts[rel.id] !== undefined
+                    ? releaseLinkDrafts[rel.id]
+                    : rel.externalDownloadUrl || '';
+                const st = releaseLinkStatus[rel.id];
+                const ownerApp = (dashboardData?.apps || []).find(
+                  (a: any) => a.id === rel.appId
+                );
+                return (
+                  <div
+                    key={rel.id}
+                    className={`p-3 rounded-xl border space-y-2 ${
+                      isDark
+                        ? 'bg-[#0B0F17] border-slate-800'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        {ownerApp?.name || `App #${rel.appId}`} · v{rel.versionName}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        Release #{rel.id}
+                      </span>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={draft}
+                        onChange={(e) =>
+                          setReleaseLinkDrafts((p) => ({
+                            ...p,
+                            [rel.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="https://www.mediafire.com/file/..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent font-mono text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!draft.trim() || st?.busy}
+                        onClick={async () => {
+                          setReleaseLinkStatus((p) => ({
+                            ...p,
+                            [rel.id]: { busy: true },
+                          }));
+                          try {
+                            const r = await fetch('/api/downloads/inspect', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ url: draft.trim() }),
+                            });
+                            const data = await r.json();
+                            setReleaseLinkStatus((p) => ({
+                              ...p,
+                              [rel.id]: {
+                                busy: false,
+                                ok: Boolean(data.supportsDirectStream),
+                                message: data.supportsDirectStream
+                                  ? `Direct stream ready (${data.contentLength ? formatBytes(data.contentLength) : 'live stream'})`
+                                  : data.reason || 'Landing page / no direct stream',
+                              },
+                            }));
+                          } catch (err: any) {
+                            setReleaseLinkStatus((p) => ({
+                              ...p,
+                              [rel.id]: {
+                                busy: false,
+                                ok: false,
+                                message: err?.message || 'Inspection failed',
+                              },
+                            }));
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/15 font-semibold shrink-0 cursor-pointer"
+                      >
+                        Test Stream
+                      </button>
+                      <button
+                        type="button"
+                        disabled={st?.busy}
+                        onClick={async () => {
+                          setReleaseLinkStatus((p) => ({
+                            ...p,
+                            [rel.id]: { busy: true },
+                          }));
+                          try {
+                            const r = await adminFetch(
+                              `/api/admin/releases/${rel.id}/download-url`,
+                              {
+                                method: 'PATCH',
+                                body: JSON.stringify({
+                                  externalDownloadUrl: draft.trim() || null,
+                                }),
+                              }
+                            );
+                            const data = await r.json().catch(() => ({}));
+                            if (!r.ok) {
+                              throw new Error(data.error || 'Failed to save link');
+                            }
+                            setReleaseLinkStatus((p) => ({
+                              ...p,
+                              [rel.id]: {
+                                busy: false,
+                                ok: true,
+                                message: 'Saved download link.',
+                              },
+                            }));
+                            await loadDashboard();
+                          } catch (err: any) {
+                            setReleaseLinkStatus((p) => ({
+                              ...p,
+                              [rel.id]: {
+                                busy: false,
+                                ok: false,
+                                message: err?.message || 'Save failed',
+                              },
+                            }));
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold shrink-0 cursor-pointer"
+                      >
+                        Save Link
+                      </button>
+                    </div>
+                    {st?.message && (
+                      <div
+                        className={`text-[11px] font-medium ${
+                          st.ok ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {st.message}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
@@ -5508,6 +6250,249 @@ export const AdminDashboardPage: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* VIP / BIP Users Management Panel */}
+      {activeTab === 'bip_users' && (
+        <div
+          className={`p-5 rounded-2xl border space-y-4 ${
+            isDark ? 'bg-[#111726] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold font-display">
+                VIP / BIP Membership &amp; Ad-Free Verification
+              </h2>
+              <p className="text-xs text-slate-400">
+                View every user&apos;s verified server-side VIP status, expiration date, and ad visibility, or manually activate/deactivate VIP.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadVipUsers}
+              className="px-3 py-1.5 rounded-lg border border-slate-700 hover:border-emerald-500/60 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingVipUsers ? 'animate-spin' : ''}`} />
+              <span>Refresh Status</span>
+            </button>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAdminVipAction(newVipEmail, 'activate', newVipPlan);
+            }}
+            className={`p-3.5 rounded-xl border flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center ${
+              isDark ? 'bg-[#0B0F17] border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <input
+              type="email"
+              required
+              placeholder="User email (e.g. member@gmail.com)"
+              value={newVipEmail}
+              onChange={(e) => setNewVipEmail(e.target.value)}
+              className={`flex-1 px-3 py-2 rounded-lg border text-xs ${
+                isDark
+                  ? 'bg-[#111726] border-slate-700 text-slate-100'
+                  : 'bg-white border-slate-300 text-slate-900'
+              }`}
+            />
+            <select
+              value={newVipPlan}
+              onChange={(e) => setNewVipPlan(e.target.value as '7d' | '30d' | '365d')}
+              className={`px-3 py-2 rounded-lg border text-xs ${
+                isDark
+                  ? 'bg-[#111726] border-slate-700 text-slate-100'
+                  : 'bg-white border-slate-300 text-slate-900'
+              }`}
+            >
+              <option value="7d">7 Days VIP</option>
+              <option value="30d">30 Days VIP</option>
+              <option value="365d">365 Days VIP</option>
+            </select>
+            <button
+              type="submit"
+              disabled={Boolean(vipUserActionKey)}
+              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+            >
+              Activate VIP
+            </button>
+          </form>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-400 border-b border-slate-800/70">
+                  <th className="py-2 pr-3">User Email</th>
+                  <th className="py-2 pr-3">VIP Status</th>
+                  <th className="py-2 pr-3">Ads Status</th>
+                  <th className="py-2 pr-3">Plan</th>
+                  <th className="py-2 pr-3">Expires</th>
+                  <th className="py-2 pr-3">Joined / Last Login</th>
+                  <th className="py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {vipUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-slate-500">
+                      {loadingVipUsers ? 'Loading users...' : 'No registered users yet. Use the form above to activate VIP for an email.'}
+                    </td>
+                  </tr>
+                ) : (
+                  vipUsers.map((u) => (
+                    <tr key={u.email} className="border-b border-slate-800/40">
+                      <td className="py-2.5 pr-3 font-mono text-slate-200">
+                        <div>{u.email}</div>
+                        <div className="text-[10px] text-slate-500 font-sans">{u.displayName}</div>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`font-bold ${
+                            u.isPremiumActive
+                              ? 'text-emerald-400'
+                              : u.premiumExpired
+                              ? 'text-amber-400'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {u.isPremiumActive
+                            ? 'ACTIVE VIP'
+                            : u.premiumExpired
+                            ? 'EXPIRED'
+                            : 'FREE'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono">
+                        {u.isPremiumActive ? (
+                          <span className="text-emerald-400">Ads OFF</span>
+                        ) : (
+                          <span className="text-rose-400">Ads ON</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-3 uppercase font-mono">
+                        {u.premiumPlan || '—'}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-300">
+                        {u.premiumExpiresAt
+                          ? new Date(u.premiumExpiresAt).toLocaleString()
+                          : '—'}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                        {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                        {u.lastLoginAt ? ` · ${new Date(u.lastLoginAt).toLocaleDateString()}` : ''}
+                      </td>
+                      <td className="py-2.5 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(vipUserActionKey)}
+                          onClick={() => handleAdminVipAction(u.email, 'activate', '30d')}
+                          className="px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-semibold cursor-pointer"
+                        >
+                          +30d
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(vipUserActionKey)}
+                          onClick={() => handleAdminVipAction(u.email, 'activate', '365d')}
+                          className="px-2.5 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-semibold cursor-pointer"
+                        >
+                          +1yr
+                        </button>
+                        {u.isPremiumActive && (
+                          <button
+                            type="button"
+                            disabled={Boolean(vipUserActionKey)}
+                            onClick={() => handleAdminVipAction(u.email, 'deactivate')}
+                            className="px-2.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold cursor-pointer"
+                          >
+                            Deactivate
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Recoverable Trash Modal */}
+      {trashOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setTrashOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-2xl border p-5 space-y-4 ${
+              isDark ? 'bg-[#111726] border-slate-700' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800/70 pb-3">
+              <div>
+                <h3 className="font-bold text-base font-display flex items-center gap-2">
+                  <Trash2 className="w-4 h-4 text-amber-400" />
+                  <span>Deleted Apps Trash ({trashItems.length})</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Soft-deleted apps can be restored anytime or permanently purged.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTrashOpen(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {loadingTrash ? (
+              <div className="py-8 text-center text-xs text-slate-400">Loading trash...</div>
+            ) : trashItems.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500">Trash is empty.</div>
+            ) : (
+              <div className="space-y-2.5">
+                {trashItems.map((entry: any) => (
+                  <div
+                    key={entry.app?.id}
+                    className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                      isDark ? 'bg-[#0B0F17] border-slate-800' : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold">{entry.app?.name}</div>
+                      <div className="text-[11px] font-mono text-slate-400">
+                        {entry.app?.packageName} · Deleted{' '}
+                        {entry.deletedAt ? new Date(entry.deletedAt).toLocaleString() : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreTrashedApp(entry.app.id)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer"
+                      >
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePurgeTrashedApp(entry.app.id)}
+                        className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 font-semibold cursor-pointer"
+                      >
+                        Delete Forever
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

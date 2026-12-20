@@ -81,6 +81,7 @@ export const UserAuthModal: React.FC = () => {
     clearUserDownloads,
     updateUserProfile,
     setPremiumModalOpen,
+    isPremiumActive,
     navigate,
     currentPath,
   } = useApp();
@@ -910,10 +911,10 @@ export const UserAuthModal: React.FC = () => {
                               </span>
                             </div>
                             <div className="text-xs text-slate-400 font-mono">{publicUser.email}</div>
-                            {publicUser.isPremium ? (
+                            {isPremiumActive ? (
                               <div className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 mt-0.5">
                                 <Crown className="w-3.5 h-3.5" />
-                                <span>VIP Premium Member ({publicUser.premiumPlan})</span>
+                                <span>VIP Premium Member ({publicUser.premiumPlan || 'VIP'})</span>
                               </div>
                             ) : (
                               <button

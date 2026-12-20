@@ -18,6 +18,7 @@ import {
   HeartHandshake,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
+import { toSafeRatingNumber } from '../utils/rating.ts';
 import { AppCard, PublicAppCardItem } from '../components/AppCard.tsx';
 import { GoogleAdSense } from '../components/GoogleAdSense.tsx';
 import { CategoryHighlightSection } from '../components/CategoryHighlightSection.tsx';
@@ -153,15 +154,29 @@ export const HomePage: React.FC = () => {
         const customAppsMap = new Map<string, any>();
         [...localApps, ...cloudApps].forEach((a) => {
           if (a && a.slug && a.status === 'published') {
-            customAppsMap.set(a.slug, a);
+            const numRating = toSafeRatingNumber((a as any).verifiedRating);
+            customAppsMap.set(a.slug, {
+              ...a,
+              verifiedRating: numRating !== null && numRating > 0 ? numRating : null,
+              verifiedRatingCount: Number.isFinite(Number((a as any).verifiedRatingCount))
+                ? Number((a as any).verifiedRatingCount)
+                : 0,
+            });
           }
         });
         const customLocalApps = Array.from(customAppsMap.values());
         const mergeWithCustom = (items: any[]) => {
-          if (!customLocalApps.length) return items;
-          const existingSlugs = new Set(items.map((i) => i.slug));
+          const normalizedItems = items.map((item) => {
+            const r = toSafeRatingNumber(item?.verifiedRating);
+            return {
+              ...item,
+              verifiedRating: r !== null && r > 0 ? r : null,
+            };
+          });
+          if (!customLocalApps.length) return normalizedItems;
+          const existingSlugs = new Set(normalizedItems.map((i) => i.slug));
           const additions = customLocalApps.filter((c) => !existingSlugs.has(c.slug));
-          return [...additions, ...items];
+          return [...additions, ...normalizedItems];
         };
 
         setFeaturedApps(mergeWithCustom(featData.items || []));
@@ -222,7 +237,7 @@ export const HomePage: React.FC = () => {
               </div>
               <h1
                 style={{ textWrap: 'balance' }}
-                className={`text-3xl sm:text-5xl font-black tracking-tight leading-[1.08] font-display ${
+                className={`text-3xl sm:text-5xl font-black tracking-tight leading-[1.08] font-display type-3d-subtle ${
                   isDark ? 'text-white' : 'text-slate-950'
                 }`}
               >
@@ -700,7 +715,7 @@ export const HomePage: React.FC = () => {
         }`}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-base sm:text-xl font-bold font-display">
+          <h2 className="text-base sm:text-xl font-bold font-display type-3d-section">
             {t('section.featured')}
           </h2>
           <button
@@ -730,7 +745,7 @@ export const HomePage: React.FC = () => {
           }`}
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-base sm:text-xl font-bold font-display">
+            <h2 className="text-base sm:text-xl font-bold font-display type-3d-section">
               {lang === 'bn' ? 'ট্রেন্ডিং ও জনপ্রিয় ডাউনলোড' : 'Trending & Most Popular Downloads'}
             </h2>
             <button
@@ -758,7 +773,7 @@ export const HomePage: React.FC = () => {
           }`}
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-base sm:text-xl font-bold font-display">
+            <h2 className="text-base sm:text-xl font-bold font-display type-3d-section">
               {lang === 'bn' ? 'সাম্প্রতিক আপলোড ও আপডেট' : 'Latest Uploads & Recently Updated'}
             </h2>
             <button
@@ -862,7 +877,7 @@ export const HomePage: React.FC = () => {
         }`}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-base sm:text-lg font-bold font-display">
+          <h2 className="text-base sm:text-lg font-bold font-display type-3d-section">
             {t('section.categories')}
           </h2>
           <button
@@ -930,7 +945,7 @@ export const MarketplaceListPage: React.FC<{
     | 'recently-updated'
     | 'search';
 }> = ({ presetMode }) => {
-  const { t, loc, theme, adSettings, searchParams, navigate, updatePageSeo } =
+  const { t, loc, theme, adSettings, shouldShowAds, searchParams, navigate, updatePageSeo } =
     useApp();
   const isDark = theme === 'dark';
 
@@ -1116,7 +1131,7 @@ export const MarketplaceListPage: React.FC<{
       {presetMode === 'search' && (
         <>
           {/* Large Sponsored Banner Ad Slot matching Screenshot 3 */}
-          {adSettings.enabled && (
+          {shouldShowAds && (
             <div className="relative w-full bg-gradient-to-br from-[#231D8A] via-[#2B2499] to-[#4A26AB] text-white p-6 sm:p-8 overflow-hidden shadow-md">
               <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-white/90 text-cyan-600 text-[10px] font-bold flex items-center gap-0.5">
                 <Info className="w-3 h-3" />

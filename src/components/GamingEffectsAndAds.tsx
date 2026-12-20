@@ -61,7 +61,8 @@ export const GamingEffectsAndAds: React.FC = () => {
     setSimulateAdBlock,
     currentPath,
     adminProfile,
-    publicUser,
+    isPremiumActive,
+    shouldShowAds,
     performanceMode,
     setSupportModalOpen,
     setPremiumModalOpen,
@@ -85,7 +86,7 @@ export const GamingEffectsAndAds: React.FC = () => {
 
   // Multi-Vector AdBlocker Detection (Network Probes + Script Error Trap + Cosmetic DOM Bait)
   const runAdBlockDetection = useCallback(async () => {
-    if (isAdminArea || publicUser?.isPremium) {
+    if (isAdminArea || isPremiumActive || !shouldShowAds) {
       setAdBlockDetected(false);
       return false;
     }
@@ -165,10 +166,10 @@ export const GamingEffectsAndAds: React.FC = () => {
     }
     setCheckingAdBlock(false);
     return blocked;
-  }, [isAdminArea, publicUser?.isPremium]);
+  }, [isAdminArea, isPremiumActive, shouldShowAds]);
 
   useEffect(() => {
-    if (isAdminArea || publicUser?.isPremium) return;
+    if (isAdminArea || isPremiumActive || !shouldShowAds) return;
 
     const initialTimer = setTimeout(() => {
       runAdBlockDetection();
@@ -193,15 +194,16 @@ export const GamingEffectsAndAds: React.FC = () => {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [isAdminArea, publicUser?.isPremium, runAdBlockDetection]);
+  }, [isAdminArea, isPremiumActive, shouldShowAds, runAdBlockDetection]);
 
-  // Inject Adsterra Popunder + Social Bar + Monetag Scripts Cleanly (Strictly blocked on Admin routes & VIP users)
+  // Inject Adsterra Popunder + Social Bar + Monetag Scripts Cleanly (Strictly blocked on Admin routes & active BIP/VIP users)
   useEffect(() => {
     const scriptIds = [
       'adsterra-popunder-script',
       'adsterra-social-bar-script',
       'monetag-main-zone-script',
       'monetag-push-zone-script',
+      'startio-web-sdk-script',
       'brother-custom-ad-script',
     ];
     scriptIds.forEach((id) => {
@@ -209,11 +211,45 @@ export const GamingEffectsAndAds: React.FC = () => {
       if (el) el.remove();
     });
 
-    if (isAdminArea || !adSettings.enabled || publicUser?.isPremium) {
+    if (isAdminArea || !shouldShowAds || isPremiumActive) {
+      // Purge dynamically injected ad scripts & floating third-party overlays immediately
       document
-        .querySelectorAll('script[src*="al5sm.com/tag.min.js"]')
+        .querySelectorAll(
+          'script[src*="al5sm.com"], script[src*="bellnewyork.org"], script[src*="accountut.com"], script[src*="3nbf4.com"], script[src*="cdn.start.io"], iframe[src*="bellnewyork.org"], iframe[src*="accountut.com"], iframe[src*="al5sm.com"], iframe[src*="start.io"], [id^="container-d2edbc9de"], .at-social-bar'
+        )
         .forEach((el) => el.remove());
+
+      // Clear active toast/adblock modals immediately on VIP activation
+      setShowOfferToast(false);
+      setAdBlockDetected(false);
+
+      // Unregister Monetag push/popunder service worker immediately for active BIP/VIP users
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => {
+            regs.forEach((reg) => {
+              const scriptUrl = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+              if (scriptUrl.endsWith('/sw.js') || scriptUrl.includes('3nbf4')) {
+                reg.unregister().catch(() => {});
+              }
+            });
+          })
+          .catch(() => {});
+      }
       return;
+    }
+
+    // 0. Start.io Web Video Ad SDK (strictly only for non-VIP visitors)
+    const startIoId = (adSettings.startIoAppId || '209591447').trim();
+    if (startIoId && adSettings.startIoEnabled !== false) {
+      (window as any).startioAppId = startIoId;
+      const st = document.createElement('script');
+      st.id = 'startio-web-sdk-script';
+      st.src = 'https://cdn.start.io/web/sdk.js';
+      st.async = true;
+      st.setAttribute('data-app-id', startIoId);
+      document.head.appendChild(st);
     }
 
     // 1. Adsterra Global Script #1 (bellnewyork.org/14/...)
@@ -272,11 +308,13 @@ export const GamingEffectsAndAds: React.FC = () => {
     };
   }, [
     isAdminArea,
-    adSettings.enabled,
+    shouldShowAds,
+    isPremiumActive,
+    adSettings.startIoAppId,
+    adSettings.startIoEnabled,
     adSettings.monetagZoneId,
     adSettings.monetagInPagePushZoneId,
     adSettings.customHeadScript,
-    publicUser?.isPremium,
   ]);
 
   // Welcome Modal state (once per session)
@@ -297,7 +335,7 @@ export const GamingEffectsAndAds: React.FC = () => {
 
   // Non-intrusive Periodic Featured Offer Toast (after dwell time)
   useEffect(() => {
-    if (isAdminArea || !adSettings.enabled || !adSettings.popupEnabled || publicUser?.isPremium) {
+    if (isAdminArea || !shouldShowAds || !adSettings.popupEnabled || isPremiumActive) {
       setShowOfferToast(false);
       return;
     }
@@ -317,10 +355,10 @@ export const GamingEffectsAndAds: React.FC = () => {
     return () => clearTimeout(timer);
   }, [
     isAdminArea,
-    adSettings.enabled,
+    shouldShowAds,
     adSettings.popupEnabled,
     adSettings.popupIntervalSeconds,
-    publicUser?.isPremium,
+    isPremiumActive,
     showWelcomeModal,
   ]);
 
@@ -374,7 +412,8 @@ export const GamingEffectsAndAds: React.FC = () => {
     (adBlockDetected || simulateAdBlock) &&
     !dismissedAdBlock &&
     !isAdminArea &&
-    !publicUser?.isPremium;
+    shouldShowAds &&
+    !isPremiumActive;
 
   const handleDismissAdBlock = () => {
     setDismissedAdBlock(true);

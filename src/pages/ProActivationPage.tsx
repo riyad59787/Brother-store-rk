@@ -175,6 +175,7 @@ export const ProActivationPage: React.FC = () => {
     theme,
     navigate,
     publicUser,
+    isPremiumActive,
     userToken,
     setAuthModalOpen,
     refreshUserDownloads,
@@ -336,8 +337,8 @@ export const ProActivationPage: React.FC = () => {
 
   const requestsLoadedRef = useRef(false);
   const messagesLoadedRef = useRef(false);
-  const isPremiumRef = useRef(Boolean(publicUser?.isPremium));
-  isPremiumRef.current = Boolean(publicUser?.isPremium);
+  const isPremiumRef = useRef(isPremiumActive);
+  isPremiumRef.current = isPremiumActive;
 
   const fetchMyRequests = useCallback(async () => {
     if (!requestsLoadedRef.current) {
@@ -701,6 +702,9 @@ export const ProActivationPage: React.FC = () => {
       }
 
       await Promise.all([refreshUserDownloads(), fetchMyPromoCodes(), fetchMyRequests()]);
+      try {
+        localStorage.setItem('brother_store_vip_sync_ts', String(Date.now()));
+      } catch {}
       setPromoInput('');
       setPromoFeedback({
         type: 'success',
@@ -877,9 +881,9 @@ export const ProActivationPage: React.FC = () => {
                       ? 'Brother Store RK — প্রো / ভিআইপি অ্যাক্টিভেশন'
                       : 'Brother Store RK — Pro & VIP Activation'}
                   </h1>
-                  {publicUser?.isPremium && (
+                  {isPremiumActive && (
                     <span className="text-xs font-bold text-emerald-500">
-                      · {lang === 'bn' ? 'প্রো সক্রিয় ✓' : `Active (${publicUser.premiumPlan}) ✓`}
+                      · {lang === 'bn' ? 'প্রো সক্রিয় ✓' : `Active (${publicUser?.premiumPlan || 'VIP'}) ✓`}
                     </span>
                   )}
                 </div>
@@ -1054,7 +1058,7 @@ export const ProActivationPage: React.FC = () => {
         )}
 
         {/* Active Pro Banner if User is Already Premium */}
-        {publicUser?.isPremium && (
+        {isPremiumActive && publicUser && (
           <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center">
@@ -1067,7 +1071,7 @@ export const ProActivationPage: React.FC = () => {
                     : 'Your Brother Store Pro VIP Membership is Active!'}
                 </div>
                 <div className={`text-xs ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                  Plan: <strong className="uppercase">{publicUser.premiumPlan}</strong>
+                  Plan: <strong className="uppercase">{publicUser.premiumPlan || 'VIP'}</strong>
                   {publicUser.premiumExpiresAt && (
                     <>
                       {' · '}Valid until{' '}

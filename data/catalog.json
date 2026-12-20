@@ -3,10 +3,10 @@
   "metadata": {
     "storeName": "Brother Store",
     "storageEngine": "git_json_cms",
-    "updatedAt": "2026-10-27T02:53:07.325Z",
-    "lastModifiedBy": "mdrk59787@gmail.com",
-    "lastCommitMessage": "chore(audit): ADMIN_SESSION_LOGIN on auth #admin-super-riyad",
-    "revision": 27
+    "updatedAt": "2026-12-20T15:30:38.978Z",
+    "lastModifiedBy": "admin@brother.store",
+    "lastCommitMessage": "chore(test): cleanup temporary VIP verify user",
+    "revision": 34
   },
   "developers": [
     {
@@ -1380,9 +1380,49 @@
     "bannerAdTitle": "Brother Store Featured Partner",
     "bannerAdSubtitle": "২০ সেকেন্ডের বিজ্ঞাপন সম্পন্ন করে হাই-স্পিড APK ডাউনলোড আনলক করুন।",
     "bannerAdCtaText": "Open Offer",
+    "topAdsEnabled": true,
+    "topAdsLimit": 3,
+    "downloadAdsEnabled": true,
+    "downloadAdsIntervalSeconds": 6,
+    "rotationAds": [
+      {
+        "id": "rot-top-partner-1",
+        "title": "Sponsored Partner · Fast Android Utilities",
+        "subtitle": "Discover verified tools curated for Brother Store RK visitors.",
+        "ctaText": "Learn More",
+        "targetUrl": "https://3nbf4.com/",
+        "placement": "top",
+        "providerLabel": "Sponsored",
+        "enabled": true,
+        "order": 1
+      },
+      {
+        "id": "rot-dl-partner-1",
+        "title": "Support Brother Store RK",
+        "subtitle": "Explore partner offers while your file downloads safely in Chrome.",
+        "ctaText": "Visit Sponsor",
+        "targetUrl": "https://3nbf4.com/",
+        "placement": "download",
+        "providerLabel": "Sponsored Ad",
+        "enabled": true,
+        "order": 1
+      },
+      {
+        "id": "rot-dl-partner-2",
+        "title": "Partner Spotlight · Mobile Security Guide",
+        "subtitle": "Learn how to verify Android APK signatures before installing.",
+        "ctaText": "Read Guide",
+        "targetUrl": "/apk-safety",
+        "placement": "download",
+        "providerLabel": "Partner Info",
+        "enabled": true,
+        "order": 2
+      }
+    ],
     "updatedAt": "2026-10-28T08:46:00.000Z",
     "adsterraId": "286064493b1ba918ed27b1bc2ece903f",
     "adsterraPlacementId": "41b1acc5fbb4a03ab06055d66e6d26b5",
     "adsterraDirectLink": "https://ardance.org/4/f50429df5b3ae359492920281521fbf8"
-  }
+  },
+  "deletedApps": []
 }

@@ -34,6 +34,8 @@ import { EpicStoreBackdrop } from './components/EpicStoreBackdrop.tsx';
 import { ThemeCustomizerModal } from './components/ThemeCustomizerModal.tsx';
 import { ApkSignatureVerifyModal } from './components/ApkSignatureVerifyModal.tsx';
 import { InitialLaunchSplash } from './components/InitialLaunchSplash.tsx';
+import { NeonDownloadMeter } from './components/NeonDownloadMeter.tsx';
+import { TopAdRotator } from './components/TopAdRotator.tsx';
 
 const RouterView: React.FC = () => {
   const { currentPath } = useApp();
@@ -143,6 +145,7 @@ export default function App() {
         <AmbientPerimeterAndClickEffects />
         <AppLaunchOverlay />
         <Navbar />
+        <TopAdRotator />
         <GamingEffectsAndAds />
         <PWAInstallFloatBanner />
         <UserAuthModal />
@@ -150,6 +153,7 @@ export default function App() {
         <CustomDeveloperSupportModal />
         <ThemeCustomizerModal />
         <ApkSignatureVerifyModal />
+        <NeonDownloadMeter />
         <AiAssistantModal />
         <main className="flex-1 relative z-10 overflow-x-clip">
           <ErrorBoundary>

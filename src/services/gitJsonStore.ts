@@ -5,6 +5,11 @@ import {
   createValidMinimalApkBuffer,
   resolveSafeLocalPath,
 } from './storage.ts';
+import {
+  pgGetKv,
+  pgSetKv,
+  isPostgresEnvConfigured,
+} from '../db/pgPersistence.ts';
 
 export interface GitCatalogDeveloper {
   id: number;
@@ -197,6 +202,19 @@ export interface GitCatalogUserDownload {
   downloadedAt: string;
 }
 
+export interface RotationAdItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  ctaText: string;
+  targetUrl: string;
+  imageUrl?: string;
+  placement: 'top' | 'download' | 'both';
+  providerLabel: string;
+  enabled: boolean;
+  order: number;
+}
+
 export interface GitCatalogAdSettings {
   enabled: boolean;
   antiAdBlockEnabled: boolean;
@@ -218,8 +236,50 @@ export interface GitCatalogAdSettings {
   bannerAdTitle: string;
   bannerAdSubtitle: string;
   bannerAdCtaText: string;
+  // Ad Rotation System
+  topAdsEnabled?: boolean;
+  topAdsLimit?: number; // Strictly 1..3
+  downloadAdsEnabled?: boolean;
+  downloadAdsIntervalSeconds?: number; // Strictly 5..8
+  rotationAds?: RotationAdItem[];
   updatedAt: string;
 }
+
+export const DEFAULT_ROTATION_ADS: RotationAdItem[] = [
+  {
+    id: 'rot-top-partner-1',
+    title: 'Sponsored Partner · Fast Android Utilities',
+    subtitle: 'Discover verified tools curated for Brother Store RK visitors.',
+    ctaText: 'Learn More',
+    targetUrl: 'https://3nbf4.com/',
+    placement: 'top',
+    providerLabel: 'Sponsored',
+    enabled: true,
+    order: 1,
+  },
+  {
+    id: 'rot-dl-partner-1',
+    title: 'Support Brother Store RK',
+    subtitle: 'Explore partner offers while your file downloads safely in Chrome.',
+    ctaText: 'Visit Sponsor',
+    targetUrl: 'https://3nbf4.com/',
+    placement: 'download',
+    providerLabel: 'Sponsored Ad',
+    enabled: true,
+    order: 1,
+  },
+  {
+    id: 'rot-dl-partner-2',
+    title: 'Partner Spotlight · Mobile Security Guide',
+    subtitle: 'Learn how to verify Android APK signatures before installing.',
+    ctaText: 'Read Guide',
+    targetUrl: '/apk-safety',
+    placement: 'download',
+    providerLabel: 'Partner Info',
+    enabled: true,
+    order: 2,
+  },
+];
 
 export const DEFAULT_AD_SETTINGS: GitCatalogAdSettings = {
   enabled: true,
@@ -243,8 +303,22 @@ export const DEFAULT_AD_SETTINGS: GitCatalogAdSettings = {
   bannerAdSubtitle:
     '২০ সেকেন্ডের ২টি বিজ্ঞাপন সম্পন্ন করে সরাসরি হাই-স্পিড APK ডাউনলোড আনলক করুন।',
   bannerAdCtaText: 'Open Offer',
+  topAdsEnabled: true,
+  topAdsLimit: 3,
+  downloadAdsEnabled: true,
+  downloadAdsIntervalSeconds: 6,
+  rotationAds: DEFAULT_ROTATION_ADS,
   updatedAt: new Date().toISOString(),
 };
+
+export interface DeletedAppSnapshot {
+  app: GitCatalogApp;
+  categoryLinks: GitCatalogAppCategory[];
+  releases: GitCatalogRelease[];
+  screenshots: GitCatalogScreenshot[];
+  deletedAt: string;
+  deletedBy: string;
+}
 
 export interface GitCatalogDocument {
   schemaVersion: string;
@@ -269,13 +343,25 @@ export interface GitCatalogDocument {
   userDownloads?: GitCatalogUserDownload[];
   reviews?: GitCatalogReview[];
   adSettings?: GitCatalogAdSettings;
+  deletedApps?: DeletedAppSnapshot[];
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const CATALOG_FILE_PATH = path.join(DATA_DIR, 'catalog.json');
+const PG_CATALOG_KV_KEY = 'catalog_document_v1';
 
 let memoryCatalog: GitCatalogDocument | null = null;
 let remotePullAttempted = false;
+let lastPgSyncState: {
+  lastSyncAt: string | null;
+  lastOk: boolean;
+  lastError: string | null;
+} = {
+  lastSyncAt: null,
+  lastOk: false,
+  lastError: null,
+};
+let commitQueue: Promise<any> = Promise.resolve();
 let lastGithubSyncState: {
   lastCommitSha: string | null;
   lastSyncAt: string | null;
@@ -1319,11 +1405,18 @@ export function ensureDefaultDatabaseValues(doc: GitCatalogDocument): boolean {
   return mutated;
 }
 
-function writeCatalogToDisk(doc: GitCatalogDocument): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmpPath = `${CATALOG_FILE_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), 'utf8');
-  fs.renameSync(tmpPath, CATALOG_FILE_PATH);
+function writeCatalogToDisk(doc: GitCatalogDocument): boolean {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${CATALOG_FILE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), 'utf8');
+    fs.renameSync(tmpPath, CATALOG_FILE_PATH);
+    return true;
+  } catch (err: any) {
+    // Read-only serverless filesystem (e.g. Vercel) — PostgreSQL app_kv_store holds the authoritative copy
+    console.warn('Local disk catalog write skipped (read-only/ephemeral fs):', err?.message || err);
+    return false;
+  }
 }
 
 async function pullRemoteGitHubCatalogIfConfigured(): Promise<GitCatalogDocument | null> {
@@ -1512,36 +1605,69 @@ export async function pushCatalogToRemoteCms(
   };
 }
 
-export async function getCatalogStore(): Promise<GitCatalogDocument> {
-  if (memoryCatalog) {
+export async function getCatalogStore(
+  options: { forceFresh?: boolean } = {}
+): Promise<GitCatalogDocument> {
+  if (memoryCatalog && !options.forceFresh) {
     return memoryCatalog;
   }
 
+  // 1. Prefer authoritative PostgreSQL snapshot (survives Vercel/container redeploys!)
+  if (isPostgresEnvConfigured()) {
+    try {
+      const pgDoc = await pgGetKv<GitCatalogDocument>(PG_CATALOG_KV_KEY);
+      if (pgDoc && Array.isArray(pgDoc.apps) && Array.isArray(pgDoc.categories)) {
+        ensureDefaultDatabaseValues(pgDoc);
+        if (!Array.isArray(pgDoc.deletedApps)) pgDoc.deletedApps = [];
+        pgDoc.adSettings = {
+          ...DEFAULT_AD_SETTINGS,
+          ...(pgDoc.adSettings || {}),
+        };
+        lastPgSyncState = { lastSyncAt: new Date().toISOString(), lastOk: true, lastError: null };
+        memoryCatalog = pgDoc;
+        writeCatalogToDisk(pgDoc);
+        return memoryCatalog;
+      }
+    } catch (err: any) {
+      lastPgSyncState = {
+        lastSyncAt: null,
+        lastOk: false,
+        lastError: err?.message || 'PostgreSQL catalog read warning',
+      };
+    }
+  }
+
+  // 2. Optional remote GitHub CMS pull
   if (!remotePullAttempted && isGitHubCmsConfigured()) {
     remotePullAttempted = true;
     const remoteDoc = await pullRemoteGitHubCatalogIfConfigured();
     if (remoteDoc) {
       ensureDefaultDatabaseValues(remoteDoc);
+      if (!Array.isArray(remoteDoc.deletedApps)) remoteDoc.deletedApps = [];
       memoryCatalog = remoteDoc;
       writeCatalogToDisk(remoteDoc);
+      await pgSetKv(PG_CATALOG_KV_KEY, remoteDoc).catch(() => {});
       return memoryCatalog;
     }
   }
 
+  // 3. Load existing local data/catalog.json (NEVER silently overwrite on parse error!)
   if (fs.existsSync(CATALOG_FILE_PATH)) {
     try {
       const raw = fs.readFileSync(CATALOG_FILE_PATH, 'utf8');
       const parsed = JSON.parse(raw) as GitCatalogDocument;
       if (parsed && Array.isArray(parsed.apps) && Array.isArray(parsed.categories)) {
-        const wasUpdated = ensureDefaultDatabaseValues(parsed);
+        ensureDefaultDatabaseValues(parsed);
+        if (!Array.isArray(parsed.deletedApps)) parsed.deletedApps = [];
         parsed.adSettings = {
           ...DEFAULT_AD_SETTINGS,
           ...(parsed.adSettings || {}),
         };
-        if (wasUpdated) {
-          writeCatalogToDisk(parsed);
-        }
-        // Merge any persisted custom apps from backup
+
+        // Respect explicitly deleted slugs so backup never resurrects trashed apps
+        const deletedSlugs = new Set(
+          (parsed.deletedApps || []).map((d) => d.app?.slug).filter(Boolean)
+        );
         const customBackupPath = path.join(DATA_DIR, 'custom_apps_backup.json');
         if (fs.existsSync(customBackupPath)) {
           try {
@@ -1549,7 +1675,12 @@ export async function getCatalogStore(): Promise<GitCatalogDocument> {
             const backupApps = JSON.parse(rawBackup);
             if (Array.isArray(backupApps)) {
               for (const bApp of backupApps) {
-                if (bApp && bApp.name && !parsed.apps.some((a) => a.id === bApp.id || a.slug === bApp.slug)) {
+                if (
+                  bApp &&
+                  bApp.name &&
+                  !deletedSlugs.has(bApp.slug) &&
+                  !parsed.apps.some((a) => a.id === bApp.id || a.slug === bApp.slug)
+                ) {
                   parsed.apps.unshift(bApp);
                 }
               }
@@ -1559,15 +1690,40 @@ export async function getCatalogStore(): Promise<GitCatalogDocument> {
           }
         }
 
+        // Seed PostgreSQL KV snapshot non-destructively on first run so all future redeploys keep existing records
+        if (isPostgresEnvConfigured()) {
+          const ok = await pgSetKv(PG_CATALOG_KV_KEY, parsed);
+          lastPgSyncState = {
+            lastSyncAt: ok ? new Date().toISOString() : null,
+            lastOk: ok,
+            lastError: ok ? null : 'Unable to write initial snapshot to PostgreSQL app_kv_store',
+          };
+        }
+
         memoryCatalog = parsed;
         return memoryCatalog;
       }
     } catch (err) {
-      console.error('Failed to parse existing data/catalog.json, rebuilding default:', err);
+      // Preserve the corrupted file intact with a timestamped backup before recovering!
+      try {
+        const backupName = path.join(
+          DATA_DIR,
+          `catalog.corrupt-${Date.now()}.bak`
+        );
+        fs.copyFileSync(CATALOG_FILE_PATH, backupName);
+        console.error(
+          `Corrupt data/catalog.json backed up safely to ${backupName}:`,
+          err
+        );
+      } catch (bakErr) {
+        console.error('Failed to parse data/catalog.json:', err, bakErr);
+      }
     }
   }
 
+  // 4. First-time empty initialization ONLY when neither PostgreSQL nor local catalog.json exists
   const seeded = buildDefaultCatalog();
+  seeded.deletedApps = [];
   const customBackupPath = path.join(DATA_DIR, 'custom_apps_backup.json');
   if (fs.existsSync(customBackupPath)) {
     try {
@@ -1586,6 +1742,14 @@ export async function getCatalogStore(): Promise<GitCatalogDocument> {
   }
 
   writeCatalogToDisk(seeded);
+  if (isPostgresEnvConfigured()) {
+    const ok = await pgSetKv(PG_CATALOG_KV_KEY, seeded);
+    lastPgSyncState = {
+      lastSyncAt: ok ? new Date().toISOString() : null,
+      lastOk: ok,
+      lastError: ok ? null : 'Unable to seed PostgreSQL app_kv_store',
+    };
+  }
   memoryCatalog = seeded;
   return memoryCatalog;
 }
@@ -1601,39 +1765,71 @@ export async function commitCatalogStore(
   syncResult: {
     synced: boolean;
     provider: string;
+    postgresSynced: boolean;
     commitSha?: string | null;
     message: string;
   };
 }> {
-  const current = await getCatalogStore();
-  await mutator(current);
+  // Serialize concurrent mutations to eliminate lost-update race conditions
+  const runCommit = async () => {
+    const current = await getCatalogStore();
+    await mutator(current);
 
-  current.metadata.updatedAt = new Date().toISOString();
-  current.metadata.lastModifiedBy = options.adminEmail || 'admin@brother.store';
-  current.metadata.lastCommitMessage = options.commitMessage;
-  current.metadata.revision = (current.metadata.revision || 1) + 1;
+    current.metadata.updatedAt = new Date().toISOString();
+    current.metadata.lastModifiedBy = options.adminEmail || 'admin@brother.store';
+    current.metadata.lastCommitMessage = options.commitMessage;
+    current.metadata.revision = (current.metadata.revision || 1) + 1;
 
-  writeCatalogToDisk(current);
+    // 1. Write to authoritative PostgreSQL app_kv_store first
+    let postgresSynced = false;
+    if (isPostgresEnvConfigured()) {
+      postgresSynced = await pgSetKv(PG_CATALOG_KV_KEY, current);
+      lastPgSyncState = {
+        lastSyncAt: postgresSynced ? new Date().toISOString() : lastPgSyncState.lastSyncAt,
+        lastOk: postgresSynced,
+        lastError: postgresSynced ? null : 'PostgreSQL app_kv_store write failed',
+      };
+    }
 
-  // Backup custom apps to persistent file
-  try {
-    const customBackupPath = path.join(DATA_DIR, 'custom_apps_backup.json');
-    fs.writeFileSync(customBackupPath, JSON.stringify(current.apps, null, 2), 'utf8');
-  } catch (err) {
-    console.warn('Custom apps backup file write note:', err);
-  }
+    // 2. Atomic local disk backup (gracefully tolerated on read-only serverless fs)
+    writeCatalogToDisk(current);
 
-  memoryCatalog = current;
+    try {
+      const customBackupPath = path.join(DATA_DIR, 'custom_apps_backup.json');
+      fs.writeFileSync(customBackupPath, JSON.stringify(current.apps, null, 2), 'utf8');
+    } catch {
+      // ignore on read-only fs
+    }
 
-  const syncResult = await pushCatalogToRemoteCms(
-    current,
-    options.commitMessage
-  );
+    memoryCatalog = current;
 
-  return {
-    catalog: current,
-    syncResult,
+    // 3. Optional remote GitHub / Webhook sync
+    const remoteSync = await pushCatalogToRemoteCms(
+      current,
+      options.commitMessage
+    );
+
+    const summaryMsg = postgresSynced
+      ? `Saved permanently to PostgreSQL (Rev #${current.metadata.revision}) + local catalog mirror.`
+      : remoteSync.message;
+
+    return {
+      catalog: current,
+      syncResult: {
+        ...remoteSync,
+        postgresSynced,
+        synced: postgresSynced || remoteSync.synced,
+        message: summaryMsg,
+      },
+    };
   };
+
+  const resultPromise = commitQueue.then(runCommit, runCommit);
+  commitQueue = resultPromise.then(
+    () => undefined,
+    () => undefined
+  );
+  return resultPromise;
 }
 
 export function getGitCmsStatus() {
@@ -1653,7 +1849,14 @@ export function getGitCmsStatus() {
   }
 
   return {
-    storageEngine: 'git_json_cms',
+    storageEngine: lastPgSyncState.lastOk ? 'postgresql_kv_plus_json' : 'git_json_cms',
+    postgresConfigured: isPostgresEnvConfigured(),
+    postgresConnected: lastPgSyncState.lastOk,
+    postgresLastSyncAt: lastPgSyncState.lastSyncAt,
+    postgresLastError: lastPgSyncState.lastError,
+    trashCount: Array.isArray(memoryCatalog?.deletedApps)
+      ? memoryCatalog!.deletedApps!.length
+      : 0,
     catalogFilePath: 'data/catalog.json',
     catalogFileExists: exists,
     catalogFileBytes: fileBytes,

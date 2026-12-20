@@ -1,7 +1,21 @@
-import { doc, setDoc, getDocs, collection, deleteDoc } from 'firebase/firestore';
+import {
+  doc,
+  setDoc,
+  getDocs,
+  collection,
+  deleteDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  startAfter,
+  DocumentSnapshot,
+} from 'firebase/firestore';
 import { db } from '../lib/firebase.ts';
+import { toSafeRatingNumber } from '../utils/rating.ts';
 
 const LOCAL_STORAGE_KEY = 'brother_store_custom_apps_v2';
+const PUBLISHED_APPS_PAGE_SIZE = 30;
 
 export interface PersistentAppRecord {
   id?: number;
@@ -56,33 +70,106 @@ export function getLocalBackupApps(): PersistentAppRecord[] {
   }
 }
 
-export async function persistAppToCloudAndLocal(app: PersistentAppRecord): Promise<void> {
-  // 1. Always save immediately to LocalStorage so it never vanishes from the user's browser
-  saveAppToLocalBackup(app);
+export function normalizeAppRecord<T extends Record<string, any>>(app: T): T {
+  const numRating = toSafeRatingNumber(app.verifiedRating);
+  return {
+    ...app,
+    verifiedRating: numRating !== null && numRating > 0 ? numRating : null,
+    verifiedRatingCount: Number.isFinite(Number(app.verifiedRatingCount))
+      ? Number(app.verifiedRatingCount)
+      : 0,
+  };
+}
 
-  // 2. Also save to Firestore published_apps collection for cross-device persistence
+function sanitizeForFirestore(app: PersistentAppRecord): Record<string, any> {
+  const nowIso = new Date().toISOString();
+  const docId = String(app.slug || app.id || `app-${Date.now()}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .slice(0, 120);
+
+  const payload: Record<string, any> = {
+    slug: docId,
+    name: String(app.name || 'Untitled App').slice(0, 160),
+    packageName: String(app.packageName || 'com.brotherstore.app').slice(0, 160),
+    status: ['draft', 'published', 'unpublished', 'archived'].includes(app.status)
+      ? app.status
+      : 'published',
+    updatedAt: String(app.updatedAt || nowIso).slice(0, 40),
+    syncedAt: nowIso,
+  };
+
+  if (typeof app.id === 'number' && Number.isFinite(app.id)) payload.id = app.id;
+  if (typeof app.developerId === 'number' && Number.isFinite(app.developerId)) {
+    payload.developerId = app.developerId;
+  }
+  if (typeof app.fileSizeMb === 'number' && Number.isFinite(app.fileSizeMb)) {
+    payload.fileSizeMb = app.fileSizeMb;
+  }
+  if (typeof app.redistributionAuthorized === 'boolean') {
+    payload.redistributionAuthorized = app.redistributionAuthorized;
+  }
+  if (typeof app.isFeatured === 'boolean') payload.isFeatured = app.isFeatured;
+  if (app.nameBn) payload.nameBn = String(app.nameBn).slice(0, 160);
+  if (app.appType === 'app' || app.appType === 'game') payload.appType = app.appType;
+  if (app.shortDescription) payload.shortDescription = String(app.shortDescription).slice(0, 400);
+  if (app.shortDescriptionBn) payload.shortDescriptionBn = String(app.shortDescriptionBn).slice(0, 400);
+  if (app.description) payload.description = String(app.description).slice(0, 4000);
+  if (app.descriptionBn) payload.descriptionBn = String(app.descriptionBn).slice(0, 4000);
+  if (app.iconKey) payload.iconKey = String(app.iconKey).slice(0, 300);
+  if (app.iconUrl || app.iconKey) payload.iconUrl = String(app.iconUrl || app.iconKey).slice(0, 500);
+  if (app.bannerKey) payload.bannerKey = String(app.bannerKey).slice(0, 300);
+  if (app.downloadUrl) payload.downloadUrl = String(app.downloadUrl).slice(0, 800);
+  if (app.sourceType) payload.sourceType = String(app.sourceType).slice(0, 60);
+  if (app.sourceUrl) payload.sourceUrl = String(app.sourceUrl).slice(0, 800);
+  if (app.versionName) payload.versionName = String(app.versionName).slice(0, 40);
+
+  return payload;
+}
+
+export async function persistAppToCloudAndLocal(
+  app: PersistentAppRecord
+): Promise<{ localSaved: boolean; cloudSynced: boolean; error?: string }> {
+  const normalized = normalizeAppRecord(app);
+  let localSaved = false;
   try {
-    const docId = app.slug || String(app.id) || `app-${Date.now()}`;
-    await setDoc(
-      doc(db, 'published_apps', docId),
-      {
-        ...app,
-        status: app.status || 'published',
-        syncedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('Firestore cloud backup note (offline or permission fallback):', err);
+    saveAppToLocalBackup(normalized);
+    localSaved = true;
+  } catch {
+    localSaved = false;
+  }
+
+  try {
+    const cleanPayload = sanitizeForFirestore(normalized);
+    await setDoc(doc(db, 'published_apps', cleanPayload.slug), cleanPayload, {
+      merge: true,
+    });
+    return { localSaved, cloudSynced: true };
+  } catch (err: any) {
+    const msg = err?.message || 'Firestore sync requires verified Google admin sign-in.';
+    console.warn('Firestore cloud backup note:', msg);
+    return { localSaved, cloudSynced: false, error: msg };
   }
 }
 
-export async function fetchCloudPublishedApps(): Promise<PersistentAppRecord[]> {
+export async function fetchCloudPublishedApps(
+  pageSize = PUBLISHED_APPS_PAGE_SIZE,
+  cursor?: DocumentSnapshot | null
+): Promise<PersistentAppRecord[]> {
   try {
-    const snap = await getDocs(collection(db, 'published_apps'));
+    const clampedLimit = Math.min(50, Math.max(1, pageSize));
+    const baseConstraints = [
+      where('status', '==', 'published'),
+      orderBy('updatedAt', 'desc'),
+      limit(clampedLimit),
+    ];
+    const q = cursor
+      ? query(collection(db, 'published_apps'), where('status', '==', 'published'), orderBy('updatedAt', 'desc'), startAfter(cursor), limit(clampedLimit))
+      : query(collection(db, 'published_apps'), ...baseConstraints);
+    const snap = await getDocs(q);
     const cloudApps: PersistentAppRecord[] = [];
     snap.forEach((d) => {
-      cloudApps.push(d.data() as PersistentAppRecord);
+      cloudApps.push(normalizeAppRecord(d.data() as PersistentAppRecord));
     });
     return cloudApps;
   } catch (err) {
