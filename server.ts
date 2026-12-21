@@ -41,6 +41,8 @@ import {
   clearPublicUserDownloads,
   getAdSettings,
   updateAdSettings,
+  getFeaturedSpotlight,
+  updateFeaturedSpotlight,
   listCatalogAppReviews,
   submitCatalogAppReview,
   adminReplyToReview,
@@ -3643,6 +3645,69 @@ async function startServer() {
         });
       }
     }
+  );
+
+  // ==========================================
+  // FEATURED APP SPOTLIGHT APIs
+  // ==========================================
+  app.get('/api/featured-spotlight', async (_req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const spotlight = await getFeaturedSpotlight();
+      res.json({ spotlight });
+    } catch (error: any) {
+      res.status(500).json({
+        error: error.message || 'Failed to load featured spotlight.',
+      });
+    }
+  });
+
+  const handleUpdateFeaturedSpotlight = async (req: AuthRequest, res: any) => {
+    try {
+      const body = req.body || {};
+      const result = await updateFeaturedSpotlight(
+        {
+          appId: body.appId !== undefined && body.appId !== null ? Number(body.appId) : null,
+          appSlug: typeof body.appSlug === 'string' ? body.appSlug : '',
+          title: typeof body.title === 'string' ? body.title : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          thumbnailUrl: typeof body.thumbnailUrl === 'string' ? body.thumbnailUrl : '',
+        },
+        req.adminRecord?.email || 'admin@brother.store'
+      );
+
+      await recordAuditLog({
+        adminId: req.adminRecord?.id,
+        adminEmail: req.adminRecord?.email || 'admin@brother.store',
+        action: 'FEATURED_SPOTLIGHT_UPDATE',
+        entityType: 'spotlight',
+        entityId: result.spotlight?.appSlug || 'cleared',
+        details: result.spotlight
+          ? `Set featured spotlight to ${result.spotlight.title} (${result.spotlight.appSlug})`
+          : 'Cleared custom featured spotlight override',
+        ipHash: req.clientIpHash,
+      });
+
+      res.json(result);
+    } catch (error: any) {
+      const isValidationError = /blob:|Invalid thumbnail/i.test(error?.message || '');
+      res.status(isValidationError ? 400 : 500).json({
+        error: error.message || 'Failed to update featured spotlight.',
+      });
+    }
+  };
+
+  app.put(
+    '/api/admin/featured-spotlight',
+    requireAuth,
+    adminMutationLimiter,
+    handleUpdateFeaturedSpotlight
+  );
+  app.post(
+    '/api/admin/featured-spotlight',
+    requireAuth,
+    adminMutationLimiter,
+    handleUpdateFeaturedSpotlight
   );
 
   app.patch(

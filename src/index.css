@@ -199,35 +199,59 @@
     color: #ffffff;
   }
 
-  /* Prevent any dim or black text from becoming illegible on dark backgrounds */
-  html.dark .text-slate-900,
-  html.dark .text-slate-800,
-  html.dark .text-slate-700 {
+  /* Prevent dim dark text on dark surfaces WITHOUT breaking white/light pills, buttons, or inputs */
+  html.dark .text-slate-900:not(.bg-white):not(.bg-slate-50):not(.bg-slate-100):not(.bg-amber-300):not(.bg-amber-400):not(.bg-emerald-400):not(.bg-emerald-500):not(.gsi-material-button),
+  html.dark .text-slate-800:not(.bg-white):not(.bg-slate-50):not(.bg-slate-100),
+  html.dark .text-slate-700:not(.bg-white):not(.bg-slate-50):not(.bg-slate-100) {
     color: #f8fafc;
   }
 
-  html.dark .text-slate-600 {
+  /* Protect dark text inside explicit light containers even when dark mode is active */
+  html.dark .bg-white .text-slate-900,
+  html.dark .bg-white .text-slate-800,
+  html.dark .bg-white .text-slate-700,
+  html.dark .bg-white.text-slate-900,
+  html.dark .bg-white.text-slate-800,
+  html.dark .bg-slate-50 .text-slate-900,
+  html.dark .bg-slate-100 .text-slate-900 {
+    color: #0f172a;
+  }
+
+  html.dark .text-slate-600:not(.bg-white):not(.bg-slate-50) {
     color: #e2e8f0;
   }
 
-  html.dark .text-slate-500 {
+  html.dark .text-slate-500:not(.bg-white):not(.bg-slate-50) {
     color: #cbd5e1;
   }
 
-  html.dark .text-slate-400 {
-    color: #94a3b8;
+  html.dark .text-slate-400:not(.bg-white):not(.bg-slate-50) {
+    color: #b4c2d4;
   }
 
-  /* Form inputs in dark mode */
-  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
-  html.dark textarea,
-  html.dark select {
+  /* Readable form inputs and placeholders in dark mode */
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not(.bg-white),
+  html.dark textarea:not(.bg-white),
+  html.dark select:not(.bg-white) {
     color: #f8fafc;
+  }
+
+  html.dark input.bg-white,
+  html.dark textarea.bg-white,
+  html.dark select.bg-white {
+    color: #0f172a;
   }
 
   html.dark input::placeholder,
   html.dark textarea::placeholder {
-    color: #64748b;
+    color: #94a3b8;
+    opacity: 1;
+  }
+
+  html:not(.dark) input::placeholder,
+  html:not(.dark) textarea::placeholder {
+    color: #475569;
+    opacity: 1;
   }
 
   html {

@@ -45,6 +45,13 @@ import {
 } from 'lucide-react';
 import { useApp, RotationAdItem } from '../context/AppContext.tsx';
 import { formatBytes } from '../i18n/translations.ts';
+import { FeaturedSpotlightEditor } from '../components/FeaturedSpotlightEditor.tsx';
+import {
+  DEFAULT_CATALOG_BANNER,
+  isTemporaryBlobUrl,
+  isLocalFilesystemPath,
+  normalizeAppImageUrl,
+} from '../utils/imageUrl.ts';
 import {
   MethodEditorCard,
   PaymentMethodItem,
@@ -207,9 +214,9 @@ export const AdminDashboardPage: React.FC = () => {
     shortDescriptionBn: '',
     description: '',
     descriptionBn: '',
-    iconKey: '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+    iconKey: DEFAULT_CATALOG_BANNER,
     screenshotUrls: [
-      '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+      DEFAULT_CATALOG_BANNER,
     ] as string[],
     videoUrl: '',
     status: 'published' as 'draft' | 'published' | 'unpublished' | 'archived',
@@ -1068,7 +1075,7 @@ export const AdminDashboardPage: React.FC = () => {
           : [
               app.bannerKey ||
                 app.iconKey ||
-                '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+                DEFAULT_CATALOG_BANNER,
             ];
       setAppForm({
         name: app.name || '',
@@ -1099,7 +1106,7 @@ export const AdminDashboardPage: React.FC = () => {
         iconKey:
           app.iconKey ||
           app.iconUrl ||
-          '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+          DEFAULT_CATALOG_BANNER,
         screenshotUrls: existingShots,
         videoUrl: app.videoUrl || '',
         status: app.status || 'published',
@@ -1138,9 +1145,9 @@ export const AdminDashboardPage: React.FC = () => {
         shortDescriptionBn: '',
         description: '',
         descriptionBn: '',
-        iconKey: '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+        iconKey: DEFAULT_CATALOG_BANNER,
         screenshotUrls: [
-          '/src/assets/images/speedx_hero_showcase_1791544227504.jpg',
+          DEFAULT_CATALOG_BANNER,
         ],
         videoUrl: '',
         status: 'published',
@@ -1219,17 +1226,39 @@ export const AdminDashboardPage: React.FC = () => {
         .map((u) => u.trim())
         .filter(Boolean);
 
+      if (
+        isTemporaryBlobUrl(appForm.iconKey) ||
+        isLocalFilesystemPath(appForm.iconKey)
+      ) {
+        throw new Error(
+          'App Icon cannot use a temporary blob: or local file path. Please upload the image file or use a permanent HTTPS / storage URL.'
+        );
+      }
+
+      const invalidShot = cleanScreenshots.find(
+        (u) => isTemporaryBlobUrl(u) || isLocalFilesystemPath(u)
+      );
+      if (invalidShot) {
+        throw new Error(
+          'Screenshots cannot use temporary blob: or local file paths. Please upload the image files or enter permanent HTTPS / storage URLs.'
+        );
+      }
+
+      const safeIconKey =
+        normalizeAppImageUrl(appForm.iconKey) || appForm.iconKey.trim();
+
       const res = await adminFetch('/api/admin/apps', {
         method: 'POST',
         body: JSON.stringify({
           id: editingAppId,
           ...appForm,
+          iconKey: safeIconKey,
           status: targetStatus,
           shortDescription:
             appForm.shortDescription.trim() ||
             appForm.description.trim().slice(0, 140),
           screenshotUrls: cleanScreenshots,
-          bannerKey: cleanScreenshots[0] || appForm.iconKey,
+          bannerKey: cleanScreenshots[0] || safeIconKey,
         }),
       });
       const data = await res.json();
@@ -2092,6 +2121,16 @@ export const AdminDashboardPage: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Featured App Spotlight Manager (Select App, Upload Persistent Thumbnail & Live Preview) */}
+            <FeaturedSpotlightEditor
+              apps={allApps}
+              adminFetch={adminFetch}
+              isDark={isDark}
+              onSaved={() => {
+                loadDashboard();
+              }}
+            />
 
             {/* Data Grid Toolbar: Search, Publication Status Filter Tabs & Sort */}
             <div
@@ -5701,12 +5740,15 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex items-center gap-3 pt-1">
                   <img
                     src={
-                      appForm.iconKey ||
-                      '/src/assets/images/speedx_hero_showcase_1791544227504.jpg'
+                      normalizeAppImageUrl(appForm.iconKey) ||
+                      DEFAULT_CATALOG_BANNER
                     }
                     alt="Icon preview"
                     referrerPolicy="no-referrer"
-                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500/40 bg-slate-950 shrink-0 shadow-md"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = DEFAULT_CATALOG_BANNER;
+                    }}
+                    className="w-14 h-14 rounded-2xl object-contain p-0.5 border-2 border-emerald-500/40 bg-slate-950 shrink-0 shadow-md"
                   />
                   <div className="flex-1 space-y-1">
                     <input
@@ -5720,9 +5762,13 @@ export const AdminDashboardPage: React.FC = () => {
                       className="w-full px-3 py-1.5 rounded-lg border font-mono text-xs bg-[#0B0F17] border-slate-800 text-slate-100"
                     />
                     <div className="text-[10px] text-slate-400">
-                      {appForm.iconKey.startsWith('/uploads/')
-                        ? '✅ ফাইলটি সার্ভারে আপলোড করা হয়েছে'
-                        : 'ছবি আপলোড করতে উপরের বাটনে চাপুন অথবা সরাসরি ইউআরএল দিন'}
+                      {isTemporaryBlobUrl(appForm.iconKey) || isLocalFilesystemPath(appForm.iconKey)
+                        ? '⚠ Temporary blob/local path cannot persist. Please upload the image file.'
+                        : appForm.iconKey.startsWith('/api/media/') ||
+                          appForm.iconKey.startsWith('/uploads/') ||
+                          appForm.iconKey.startsWith('https://')
+                        ? '✅ Persistent image URL ready'
+                        : 'ছবি আপলোড করতে উপরের বাটনে চাপুন অথবা সরাসরি HTTPS ইউআরএল দিন'}
                     </div>
                   </div>
                 </div>

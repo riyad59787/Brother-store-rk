@@ -60,7 +60,7 @@ export const Footer: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setSupportModalOpen(true)}
+                onClick={() => navigate('/support')}
                 className="text-xs font-bold text-emerald-400 hover:underline cursor-pointer"
               >
                 {lang === 'bn' ? 'সাপোর্ট ও রিকোয়েস্ট →' : 'Open Support Hub →'}
@@ -166,6 +166,9 @@ export const Footer: React.FC = () => {
             <ul className="space-y-2 text-sm">
               {[
                 { path: '/apk-safety', label: t('footer.apkSafety') },
+                { path: '/apk-verifier', label: lang === 'bn' ? 'APK হ্যাশ ভেরিফায়ার' : 'APK Verifier' },
+                { path: '/workspace', label: 'Google Workspace' },
+                { path: '/ai', label: 'Gemini AI' },
                 { path: '/about', label: t('footer.about') },
                 { path: '/contact', label: t('footer.contact') },
                 { path: '/privacy', label: t('footer.privacy') },
@@ -190,7 +193,7 @@ export const Footer: React.FC = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 border-t border-slate-800/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+      <div className={`max-w-7xl mx-auto px-4 sm:px-6 pt-6 border-t border-slate-800/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
         <div>
           © {new Date().getFullYear()} Brother Store. {t('footer.rights')} ·{' '}
           <a href="mailto:mdrk59787@gmail.com" className="text-emerald-400 hover:underline">

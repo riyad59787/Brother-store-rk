@@ -401,8 +401,8 @@ export const Navbar: React.FC = () => {
                 {/* Custom Developer Support Button */}
                 <button
                   type="button"
-                  onClick={() => setSupportModalOpen(true)}
-                  className="px-2.5 py-1.5 rounded-full border border-rose-400/50 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 text-xs font-bold inline-flex items-center gap-1.5 transition-all shadow-xs whitespace-nowrap shrink-0"
+                  onClick={() => navigate('/support')}
+                  className="px-2.5 py-1.5 rounded-full border border-rose-400/50 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 text-xs font-bold inline-flex items-center gap-1.5 transition-all shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
                   title="Follow & Support Developer Channel to Growth"
                 >
                   <HeartHandshake className="w-3.5 h-3.5 text-rose-300" />
@@ -768,14 +768,41 @@ export const Navbar: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    setSupportModalOpen(true);
-                  }}
-                  className="w-full px-5 py-3.5 flex items-center gap-4 transition-colors text-rose-300 hover:bg-rose-500/10 font-bold"
+                  onClick={() => handleDrawerNav('/support')}
+                  className="w-full px-5 py-3.5 flex items-center gap-4 transition-colors text-rose-300 hover:bg-rose-500/10 font-bold cursor-pointer"
                 >
                   <HeartHandshake className="w-5 h-5 text-rose-400" />
                   <span>{lang === 'bn' ? '👨‍💻 কাস্টম সাপোর্ট (চ্যানেল সাপোর্ট)' : '👨‍💻 Developer & Custom Support'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDrawerNav('/workspace')}
+                  className={`w-full px-5 py-3.5 flex items-center gap-4 transition-colors cursor-pointer ${
+                    currentPath === '/workspace'
+                      ? 'text-[#24CD77] font-bold'
+                      : isDark
+                      ? 'text-slate-200 hover:bg-slate-800/60'
+                      : 'text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  <Globe className="w-5 h-5 text-blue-400" />
+                  <span>{lang === 'bn' ? 'Google Workspace (Drive, Gmail, Sheets)' : 'Google Workspace Hub'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDrawerNav('/ai')}
+                  className={`w-full px-5 py-3.5 flex items-center gap-4 transition-colors cursor-pointer ${
+                    currentPath === '/ai'
+                      ? 'text-[#24CD77] font-bold'
+                      : isDark
+                      ? 'text-slate-200 hover:bg-slate-800/60'
+                      : 'text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  <Bot className="w-5 h-5 text-emerald-400" />
+                  <span>{lang === 'bn' ? 'Gemini AI অ্যাসিস্ট্যান্ট' : 'Gemini AI Assistant'}</span>
                 </button>
 
                 {/* Expandable Articles Group (News, Reviews, How To) */}
@@ -809,31 +836,28 @@ export const Navbar: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleDrawerNav('/trending')}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm text-slate-500 hover:text-[#24CD77]"
+                        className={`w-full pl-14 pr-5 py-2.5 text-left text-sm cursor-pointer hover:text-[#24CD77] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
                       >
                         News
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDrawerNav('/popular-games')}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm text-slate-500 hover:text-[#24CD77]"
+                        className={`w-full pl-14 pr-5 py-2.5 text-left text-sm cursor-pointer hover:text-[#24CD77] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
                       >
                         Reviews
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDrawerNav('/apk-safety')}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm text-slate-500 hover:text-cyan-400"
+                        className={`w-full pl-14 pr-5 py-2.5 text-left text-sm cursor-pointer hover:text-cyan-400 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
                       >
                         APK Safety Guide
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setDrawerOpen(false);
-                          window.dispatchEvent(new CustomEvent('open-apk-hash-verifier'));
-                        }}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm font-semibold text-cyan-400 hover:text-cyan-300"
+                        onClick={() => handleDrawerNav('/apk-verifier')}
+                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
                       >
                         {lang === 'bn' ? 'SHA-256 হ্যাশ ভেরিফায়ার' : 'Verify APK SHA-256 Hash'}
                       </button>
@@ -872,21 +896,21 @@ export const Navbar: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleDrawerNav('/categories')}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm text-slate-500 hover:text-[#24CD77]"
+                        className={`w-full pl-14 pr-5 py-2.5 text-left text-sm cursor-pointer hover:text-[#24CD77] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
                       >
                         Categories
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDrawerNav('/recently-added')}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm text-slate-500 hover:text-[#24CD77]"
+                        className={`w-full pl-14 pr-5 py-2.5 text-left text-sm cursor-pointer hover:text-[#24CD77] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
                       >
                         Recently Added
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDrawerNav('/recently-updated')}
-                        className="w-full pl-14 pr-5 py-2.5 text-left text-sm text-slate-500 hover:text-[#24CD77]"
+                        className={`w-full pl-14 pr-5 py-2.5 text-left text-sm cursor-pointer hover:text-[#24CD77] ${isDark ? 'text-slate-300' : 'text-slate-700'}`}
                       >
                         Recently Updated
                       </button>

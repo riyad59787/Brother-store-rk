@@ -13,6 +13,11 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase.ts';
 import { toSafeRatingNumber } from '../utils/rating.ts';
+import {
+  normalizeAppImageUrl,
+  resolveAppBannerUrl,
+  resolveAppIconUrl,
+} from '../utils/imageUrl.ts';
 
 const LOCAL_STORAGE_KEY = 'brother_store_custom_apps_v2';
 const PUBLISHED_APPS_PAGE_SIZE = 30;
@@ -32,6 +37,7 @@ export interface PersistentAppRecord {
   iconKey: string;
   iconUrl?: string;
   bannerKey?: string;
+  bannerUrl?: string;
   downloadUrl?: string;
   status: 'draft' | 'published' | 'unpublished' | 'archived';
   sourceType?: string;
@@ -72,8 +78,17 @@ export function getLocalBackupApps(): PersistentAppRecord[] {
 
 export function normalizeAppRecord<T extends Record<string, any>>(app: T): T {
   const numRating = toSafeRatingNumber(app.verifiedRating);
+  const safeIcon = resolveAppIconUrl(app);
+  const safeBanner = resolveAppBannerUrl(app);
+  const normalizedIconKey = normalizeAppImageUrl(app.iconKey) || safeIcon || '';
+  const normalizedBannerKey =
+    normalizeAppImageUrl(app.bannerKey) || safeBanner || null;
   return {
     ...app,
+    iconKey: normalizedIconKey,
+    iconUrl: safeIcon || '',
+    bannerKey: normalizedBannerKey,
+    bannerUrl: safeBanner || safeIcon || null,
     verifiedRating: numRating !== null && numRating > 0 ? numRating : null,
     verifiedRatingCount: Number.isFinite(Number(app.verifiedRatingCount))
       ? Number(app.verifiedRatingCount)
@@ -116,9 +131,16 @@ function sanitizeForFirestore(app: PersistentAppRecord): Record<string, any> {
   if (app.shortDescriptionBn) payload.shortDescriptionBn = String(app.shortDescriptionBn).slice(0, 400);
   if (app.description) payload.description = String(app.description).slice(0, 4000);
   if (app.descriptionBn) payload.descriptionBn = String(app.descriptionBn).slice(0, 4000);
-  if (app.iconKey) payload.iconKey = String(app.iconKey).slice(0, 300);
-  if (app.iconUrl || app.iconKey) payload.iconUrl = String(app.iconUrl || app.iconKey).slice(0, 500);
-  if (app.bannerKey) payload.bannerKey = String(app.bannerKey).slice(0, 300);
+  const cleanIconKey = normalizeAppImageUrl(app.iconKey);
+  const cleanIconUrl = normalizeAppImageUrl(app.iconUrl) || cleanIconKey;
+  const cleanBannerKey = normalizeAppImageUrl(app.bannerKey);
+  const cleanBannerUrl =
+    normalizeAppImageUrl(app.bannerUrl) || cleanBannerKey || cleanIconUrl;
+
+  if (cleanIconKey) payload.iconKey = String(cleanIconKey).slice(0, 500);
+  if (cleanIconUrl) payload.iconUrl = String(cleanIconUrl).slice(0, 800);
+  if (cleanBannerKey) payload.bannerKey = String(cleanBannerKey).slice(0, 500);
+  if (cleanBannerUrl) payload.bannerUrl = String(cleanBannerUrl).slice(0, 800);
   if (app.downloadUrl) payload.downloadUrl = String(app.downloadUrl).slice(0, 800);
   if (app.sourceType) payload.sourceType = String(app.sourceType).slice(0, 60);
   if (app.sourceUrl) payload.sourceUrl = String(app.sourceUrl).slice(0, 800);

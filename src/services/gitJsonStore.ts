@@ -320,6 +320,16 @@ export interface DeletedAppSnapshot {
   deletedBy: string;
 }
 
+export interface GitFeaturedSpotlight {
+  appId: number | null;
+  appSlug: string;
+  title: string;
+  description: string;
+  thumbnailUrl: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export interface GitCatalogDocument {
   schemaVersion: string;
   metadata: {
@@ -343,6 +353,7 @@ export interface GitCatalogDocument {
   userDownloads?: GitCatalogUserDownload[];
   reviews?: GitCatalogReview[];
   adSettings?: GitCatalogAdSettings;
+  featuredSpotlight?: GitFeaturedSpotlight | null;
   deletedApps?: DeletedAppSnapshot[];
 }
 

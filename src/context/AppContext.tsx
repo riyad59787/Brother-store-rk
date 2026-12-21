@@ -419,11 +419,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => mediaQuery.removeEventListener('change', handleSystemChange);
   }, []);
 
+  const readRouteFromLocation = useCallback(() => {
+    if (typeof window === 'undefined') return { path: '/', search: '' };
+    const rawHash = window.location.hash || '';
+    if (rawHash.startsWith('#/')) {
+      const hashBody = rawHash.slice(1);
+      const qIdx = hashBody.indexOf('?');
+      if (qIdx >= 0) {
+        return {
+          path: hashBody.slice(0, qIdx) || '/',
+          search: hashBody.slice(qIdx) || '',
+        };
+      }
+      return { path: hashBody || '/', search: '' };
+    }
+    return {
+      path: window.location.pathname || '/',
+      search: window.location.search || '',
+    };
+  }, []);
+
   const [currentPath, setCurrentPath] = useState<string>(
-    window.location.pathname || '/'
+    () => readRouteFromLocation().path
   );
   const [searchStr, setSearchStr] = useState<string>(
-    window.location.search || ''
+    () => readRouteFromLocation().search
   );
 
   // Admin Auth state (tokens stored in memory)
@@ -516,17 +536,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [theme, colorPalette]);
 
   useEffect(() => {
-    const handlePopState = () => {
-      setCurrentPath(window.location.pathname || '/');
-      setSearchStr(window.location.search || '');
+    const syncRoute = () => {
+      const next = readRouteFromLocation();
+      setCurrentPath(next.path);
+      setSearchStr(next.search);
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, [readRouteFromLocation]);
 
   const navigate = useCallback((to: string) => {
-    const url = new URL(to, window.location.origin);
+    const normalized = to.startsWith('/#/')
+      ? to.slice(2)
+      : to.startsWith('#/')
+      ? to.slice(1)
+      : to;
+    const url = new URL(normalized, window.location.origin);
     window.history.pushState({}, '', `${url.pathname}${url.search}`);
     setCurrentPath(url.pathname);
     setSearchStr(url.search);

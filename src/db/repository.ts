@@ -5,6 +5,7 @@ import {
   DEFAULT_AD_SETTINGS,
   DEFAULT_ROTATION_ADS,
   GitCatalogAdSettings,
+  GitFeaturedSpotlight,
   RotationAdItem,
 } from '../services/gitJsonStore.ts';
 import {
@@ -16,6 +17,11 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { toSafeRatingNumber } from '../utils/rating.ts';
+import {
+  normalizeAppImageUrl,
+  resolveAppBannerUrl,
+  resolveAppIconUrl,
+} from '../utils/imageUrl.ts';
 
 export interface PublicAppFilterParams {
   q?: string;
@@ -124,8 +130,8 @@ export async function listPublicApps(params: PublicAppFilterParams = {}) {
       appType: app.appType,
       shortDescription: app.shortDescription,
       shortDescriptionBn: app.shortDescriptionBn,
-      iconUrl: app.iconKey,
-      bannerUrl: app.bannerKey,
+      iconUrl: resolveAppIconUrl({ iconKey: app.iconKey, bannerKey: app.bannerKey }) || '',
+      bannerUrl: resolveAppBannerUrl({ bannerKey: app.bannerKey, iconKey: app.iconKey }),
       sourceType: app.sourceType,
       sourceUrl: app.sourceUrl,
       redistributionAuthorized: app.redistributionAuthorized,
@@ -277,8 +283,8 @@ export async function getPublicAppBySlug(slug: string) {
     shortDescriptionBn: app.shortDescriptionBn,
     description: app.description,
     descriptionBn: app.descriptionBn,
-    iconUrl: app.iconKey,
-    bannerUrl: app.bannerKey,
+    iconUrl: resolveAppIconUrl({ iconKey: app.iconKey, bannerKey: app.bannerKey }) || '',
+    bannerUrl: resolveAppBannerUrl({ bannerKey: app.bannerKey, iconKey: app.iconKey }),
     sourceType: app.sourceType,
     sourceUrl: app.sourceUrl,
     downloadUrl:
@@ -2634,6 +2640,116 @@ export async function adminSetUserPremiumStatus(params: {
 
   return updatedUser;
 }
+
+export async function getFeaturedSpotlight(): Promise<GitFeaturedSpotlight | null> {
+  const store = await getCatalogStore();
+  const s = store.featuredSpotlight;
+  if (!s || !s.appSlug) return null;
+  const safeThumb = normalizeAppImageUrl(s.thumbnailUrl) || '';
+  return {
+    ...s,
+    thumbnailUrl: safeThumb,
+  };
+}
+
+export async function updateFeaturedSpotlight(
+  input: {
+    appId?: number | null;
+    appSlug?: string;
+    title?: string;
+    description?: string;
+    thumbnailUrl?: string;
+  },
+  adminEmail = 'admin@brother.store'
+): Promise<{ spotlight: GitFeaturedSpotlight | null; cmsSync: any }> {
+  const rawSlug = String(input.appSlug || '').trim();
+  const rawThumb = String(input.thumbnailUrl || '').trim();
+
+  if (rawThumb && rawThumb.toLowerCase().startsWith('blob:')) {
+    throw new Error(
+      'Temporary blob: URLs cannot be saved. Please upload the image file or enter a permanent HTTPS / storage URL.'
+    );
+  }
+
+  const normalizedThumb = rawThumb ? normalizeAppImageUrl(rawThumb) : null;
+  if (rawThumb && !normalizedThumb) {
+    throw new Error(
+      'Invalid thumbnail URL. Use an uploaded image or a permanent https:// or /api/media/ URL.'
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  let saved: GitFeaturedSpotlight | null = null;
+
+  const commitRes = await commitCatalogStore(
+    (draft) => {
+      if (!rawSlug) {
+        draft.featuredSpotlight = null;
+        saved = null;
+        return;
+      }
+
+      const targetApp = draft.apps.find(
+        (a) =>
+          (input.appId && a.id === Number(input.appId)) ||
+          a.slug === rawSlug
+      );
+
+      const finalAppId = targetApp ? targetApp.id : input.appId ? Number(input.appId) : null;
+      const finalSlug = targetApp ? targetApp.slug : rawSlug;
+      const finalTitle =
+        String(input.title || '').trim() ||
+        targetApp?.name ||
+        finalSlug;
+      const finalDescription =
+        String(input.description || '').trim() ||
+        targetApp?.shortDescription ||
+        '';
+      const finalThumb =
+        normalizedThumb ||
+        resolveAppBannerUrl({
+          bannerKey: targetApp?.bannerKey,
+          iconKey: targetApp?.iconKey,
+        }) ||
+        '';
+
+      // Keep the selected app marked featured and persist its updated banner if provided
+      if (targetApp) {
+        targetApp.isFeatured = true;
+        if (normalizedThumb) {
+          targetApp.bannerKey = normalizedThumb;
+        }
+        targetApp.updatedAt = nowIso;
+      }
+
+      saved = {
+        appId: finalAppId,
+        appSlug: finalSlug,
+        title: finalTitle.slice(0, 160),
+        description: finalDescription.slice(0, 400),
+        thumbnailUrl: finalThumb,
+        updatedAt: nowIso,
+        updatedBy: adminEmail,
+      };
+      draft.featuredSpotlight = saved;
+    },
+    {
+      commitMessage: saved
+        ? `feat(spotlight): update featured app to ${rawSlug}`
+        : 'feat(spotlight): clear custom featured spotlight override',
+      adminEmail,
+    }
+  );
+
+  return {
+    spotlight: saved,
+    cmsSync: {
+      postgresSynced: commitRes.syncResult.postgresSynced,
+      message: commitRes.syncResult.message,
+    },
+  };
+}
+
 
 
 

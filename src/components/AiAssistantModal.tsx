@@ -456,50 +456,15 @@ Tap a quick prompt below or type your message!`;
         ]
   );
 
-  // Occasional subtle auto-dismissing suggestion popup above floating AI button
+  // Lightweight one-time suggestion hint (no repeating background intervals)
   useEffect(() => {
-    let hideTimer: number | null = null;
     const isAdminPage =
       currentPath.startsWith('/admin') ||
       currentPath.startsWith('/brother-control-portal') ||
       currentPath.startsWith('/secure-admin-portal');
-
     if (isOpen || isAdminPage || suggestionDismissedRef.current) {
       setShowSuggestionPopup(false);
-      return;
     }
-
-    const showTimer = window.setTimeout(() => {
-      const dl = (window as any).__brotherActiveDownload;
-      if (suggestionDismissedRef.current || dl?.status === 'downloading') return;
-      setShowSuggestionPopup(true);
-      hideTimer = window.setTimeout(() => {
-        setShowSuggestionPopup(false);
-      }, 9000);
-    }, 12000);
-
-    const repeatTimer = window.setInterval(() => {
-      const dl = (window as any).__brotherActiveDownload;
-      if (
-        suggestionDismissedRef.current ||
-        isOpen ||
-        dl?.status === 'downloading'
-      ) {
-        return;
-      }
-      setSuggestionBatchIdx((b) => b + 1);
-      setShowSuggestionPopup(true);
-      if (hideTimer) window.clearTimeout(hideTimer);
-      hideTimer = window.setTimeout(() => {
-        setShowSuggestionPopup(false);
-      }, 9000);
-    }, 65000);
-
-    return () => {
-      window.clearTimeout(showTimer);
-      window.clearInterval(repeatTimer);
-      if (hideTimer) window.clearTimeout(hideTimer);
-    };
   }, [isOpen, currentPath]);
 
   // Cleanup all active WebSockets / mic streams cleanly
@@ -648,9 +613,12 @@ Tap a quick prompt below or type your message!`;
             ? (window as any).__brotherActiveDownload || undefined
             : undefined;
 
+        const controller = new AbortController();
+        const reqTimeout = window.setTimeout(() => controller.abort(), 25000);
         const res = await fetch('/api/ai/agent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             message: query,
             history: historyPayload,
@@ -659,7 +627,7 @@ Tap a quick prompt below or type your message!`;
             useSearch,
             activeDownload,
           }),
-        });
+        }).finally(() => window.clearTimeout(reqTimeout));
 
         const data = await res.json();
         if (!res.ok) {

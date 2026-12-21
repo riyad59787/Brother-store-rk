@@ -488,7 +488,7 @@ export const ApkSignatureVerifyModal: React.FC = () => {
                   ? 'এখানে .apk / .xapk ফাইল ড্রপ করুন অথবা সিলেক্ট করুন'
                   : 'Drop a local .apk / .xapk file here or click to verify'}
               </div>
-              <p className="text-xs text-slate-400 max-w-lg mx-auto">
+              <p className={`text-xs max-w-lg mx-auto ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                 {lang === 'bn'
                   ? 'সম্পূর্ণ ফাইলটি আপনার ডিভাইসেই (অফলাইনে) Web Crypto API দিয়ে যাচাই করা হয় — কোনো সার্ভারে আপলোড হয় না।'
                   : 'Verified 100% locally in your browser via window.crypto.subtle — no binary leaves your device.'}
@@ -524,8 +524,8 @@ export const ApkSignatureVerifyModal: React.FC = () => {
             placeholder="e.g. a3f9... or 8E:25:99:AF..."
             className={`w-full px-3.5 py-2.5 rounded-xl border font-mono text-xs focus:outline-none focus:border-cyan-400 ${
               isDark
-                ? 'bg-[#070B16] border-slate-800 text-slate-100 placeholder:text-slate-600'
-                : 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400'
+                ? 'bg-[#070B16] border-slate-700 text-slate-100 placeholder:text-slate-400'
+                : 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-500'
             }`}
           />
         </div>
@@ -535,10 +535,16 @@ export const ApkSignatureVerifyModal: React.FC = () => {
           <div
             className={`p-4 rounded-2xl border flex items-start gap-3 ${
               verdict === 'verified'
-                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                ? isDark
+                  ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200'
+                  : 'bg-emerald-50 border-emerald-600/50 text-emerald-950'
                 : verdict === 'mismatch'
-                ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
-                : 'bg-cyan-500/15 border-cyan-500/50 text-cyan-200'
+                ? isDark
+                  ? 'bg-rose-500/15 border-rose-400/60 text-rose-200'
+                  : 'bg-rose-50 border-rose-600/50 text-rose-950'
+                : isDark
+                ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-100'
+                : 'bg-cyan-50 border-cyan-600/50 text-cyan-950'
             }`}
           >
             {verdict === 'verified' ? (
@@ -614,12 +620,16 @@ export const ApkSignatureVerifyModal: React.FC = () => {
             </div>
 
             {/* APK ZIP & Signature Scheme v1/v2+ Indicators */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px] font-semibold">
               <div
                 className={`p-2 rounded-lg border ${
                   computed.isZipApkHeader
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                    ? isDark
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                      : 'border-emerald-600/50 bg-emerald-50 text-emerald-900'
+                    : isDark
+                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-200'
+                    : 'border-rose-600/50 bg-rose-50 text-rose-900'
                 }`}
               >
                 ZIP/PK Header: {computed.isZipApkHeader ? 'Valid' : 'Invalid'}
@@ -627,8 +637,12 @@ export const ApkSignatureVerifyModal: React.FC = () => {
               <div
                 className={`p-2 rounded-lg border ${
                   computed.hasAndroidManifest
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-slate-700 text-slate-400'
+                    ? isDark
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                      : 'border-emerald-600/50 bg-emerald-50 text-emerald-900'
+                    : isDark
+                    ? 'border-slate-600 text-slate-300'
+                    : 'border-slate-300 text-slate-700'
                 }`}
               >
                 Manifest XML: {computed.hasAndroidManifest ? 'Present' : 'Not Found'}
@@ -636,8 +650,12 @@ export const ApkSignatureVerifyModal: React.FC = () => {
               <div
                 className={`p-2 rounded-lg border ${
                   computed.hasClassesDex
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-slate-700 text-slate-400'
+                    ? isDark
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                      : 'border-emerald-600/50 bg-emerald-50 text-emerald-900'
+                    : isDark
+                    ? 'border-slate-600 text-slate-300'
+                    : 'border-slate-300 text-slate-700'
                 }`}
               >
                 DEX Bytecode: {computed.hasClassesDex ? 'Present' : 'Not Found'}
@@ -645,8 +663,12 @@ export const ApkSignatureVerifyModal: React.FC = () => {
               <div
                 className={`p-2 rounded-lg border ${
                   computed.hasApkSigBlockV2 || computed.certEntries.length > 0
-                    ? 'border-violet-500/40 bg-violet-500/10 text-violet-300'
-                    : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    ? isDark
+                      ? 'border-violet-400/50 bg-violet-500/15 text-violet-200'
+                      : 'border-indigo-500/50 bg-indigo-50 text-indigo-900'
+                    : isDark
+                    ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                    : 'border-amber-600/50 bg-amber-50 text-amber-900'
                 }`}
               >
                 {computed.hasApkSigBlockV2

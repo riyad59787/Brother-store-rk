@@ -44,7 +44,10 @@ import {
   toSafeRatingNumber,
 } from '../utils/rating.ts';
 
-export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
+export const AppDetailPage: React.FC<{ slug: string; focusDownload?: boolean }> = ({
+  slug,
+  focusDownload = false,
+}) => {
   const {
     t,
     loc,
@@ -305,6 +308,17 @@ export const AppDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
       active = false;
     };
   }, [slug, updatePageSeo]);
+
+  useEffect(() => {
+    if (!focusDownload || loading || !app) return;
+    const timer = window.setTimeout(() => {
+      const btn = document.querySelector('[data-download-section="true"], main button');
+      if (btn && typeof (btn as HTMLElement).scrollIntoView === 'function') {
+        (btn as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [focusDownload, loading, app]);
 
   const currentRelease =
     app?.releases?.find((r: any) => r.id === selectedReleaseId) ||

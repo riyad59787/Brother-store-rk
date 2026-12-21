@@ -20,6 +20,7 @@ import {
 import { useApp } from '../context/AppContext.tsx';
 import { toSafeRatingNumber } from '../utils/rating.ts';
 import { AppCard, PublicAppCardItem } from '../components/AppCard.tsx';
+import { FeaturedAppCard } from '../components/FeaturedAppCard.tsx';
 import { GoogleAdSense } from '../components/GoogleAdSense.tsx';
 import { CategoryHighlightSection } from '../components/CategoryHighlightSection.tsx';
 import { AdsterraAd } from '../components/AdsterraAd.tsx';
@@ -27,7 +28,10 @@ import {
   getLocalBackupApps,
   fetchCloudPublishedApps,
 } from '../services/appPersistence.ts';
-import speedxHeroShowcaseImg from '../assets/images/speedx_hero_showcase_1791544227504.jpg';
+import {
+  resolveAppBannerUrl,
+  resolveAppIconUrl,
+} from '../utils/imageUrl.ts';
 import {
   OfficialSocialLinksGrid,
   ADMIN_AVATAR_SRC,
@@ -103,6 +107,13 @@ export const HomePage: React.FC = () => {
     []
   );
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [spotlightOverride, setSpotlightOverride] = useState<{
+    appId?: number | null;
+    appSlug: string;
+    title: string;
+    description: string;
+    thumbnailUrl: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -124,70 +135,94 @@ export const HomePage: React.FC = () => {
       try {
         setLoading(true);
         setError(null);
-        const [featRes, trendRes, recentRes, discoverRes, catRes] =
+        const [featRes, trendRes, recentRes, discoverRes, catRes, spotRes] =
           await Promise.all([
             fetch('/api/apps?featured=true&limit=6'),
             fetch('/api/apps?sort=most_downloaded&limit=8'),
             fetch('/api/apps?sort=recently_updated&limit=8'),
             fetch('/api/apps?limit=16'),
             fetch('/api/categories'),
+            fetch('/api/featured-spotlight').catch(() => null),
           ]);
 
         if (!featRes.ok || !trendRes.ok) {
           throw new Error('Failed to load marketplace catalog.');
         }
 
-        const [featData, trendData, recentData, discoverData, catData] =
+        const [featData, trendData, recentData, discoverData, catData, spotData] =
           await Promise.all([
             featRes.json(),
             trendRes.json(),
             recentRes.json(),
             discoverRes.json(),
             catRes.json(),
+            spotRes && spotRes.ok ? spotRes.json().catch(() => ({ spotlight: null })) : Promise.resolve({ spotlight: null }),
           ]);
 
         if (!active) return;
-        const [cloudApps, localApps] = await Promise.all([
-          fetchCloudPublishedApps().catch(() => []),
-          Promise.resolve(getLocalBackupApps()),
-        ]);
-        const customAppsMap = new Map<string, any>();
-        [...localApps, ...cloudApps].forEach((a) => {
-          if (a && a.slug && a.status === 'published') {
-            const numRating = toSafeRatingNumber((a as any).verifiedRating);
-            customAppsMap.set(a.slug, {
-              ...a,
-              verifiedRating: numRating !== null && numRating > 0 ? numRating : null,
-              verifiedRatingCount: Number.isFinite(Number((a as any).verifiedRatingCount))
-                ? Number((a as any).verifiedRatingCount)
-                : 0,
-            });
-          }
-        });
-        const customLocalApps = Array.from(customAppsMap.values());
-        const mergeWithCustom = (items: any[]) => {
+        setSpotlightOverride(spotData?.spotlight || null);
+        const localApps = getLocalBackupApps();
+        const mergeList = (items: any[], extraApps: any[]) => {
           const normalizedItems = items.map((item) => {
             const r = toSafeRatingNumber(item?.verifiedRating);
             return {
               ...item,
+              iconUrl: resolveAppIconUrl(item) || '',
+              bannerUrl: resolveAppBannerUrl(item),
               verifiedRating: r !== null && r > 0 ? r : null,
             };
           });
-          if (!customLocalApps.length) return normalizedItems;
+          if (!extraApps.length) return normalizedItems;
           const existingSlugs = new Set(normalizedItems.map((i) => i.slug));
-          const additions = customLocalApps.filter((c) => !existingSlugs.has(c.slug));
+          const additions = extraApps.filter((c) => !existingSlugs.has(c.slug));
           return [...additions, ...normalizedItems];
         };
 
-        setFeaturedApps(mergeWithCustom(featData.items || []));
-        setTrendingApps(mergeWithCustom(trendData.items || []));
-        setRecentApps(mergeWithCustom(recentData.items || []));
-        setAllDiscoverApps(mergeWithCustom(discoverData.items || trendData.items || []));
+        const buildExtraMap = (list: any[]) => {
+          const map = new Map<string, any>();
+          list.forEach((a) => {
+            if (a && a.slug && a.status === 'published') {
+              const numRating = toSafeRatingNumber((a as any).verifiedRating);
+              const safeIcon = resolveAppIconUrl(a) || '';
+              const safeBanner = resolveAppBannerUrl(a);
+              map.set(a.slug, {
+                ...a,
+                iconUrl: safeIcon,
+                bannerUrl: safeBanner,
+                verifiedRating: numRating !== null && numRating > 0 ? numRating : null,
+                verifiedRatingCount: Number.isFinite(Number((a as any).verifiedRatingCount))
+                  ? Number((a as any).verifiedRatingCount)
+                  : 0,
+              });
+            }
+          });
+          return Array.from(map.values());
+        };
+
+        const initialExtras = buildExtraMap(localApps);
+        setFeaturedApps(mergeList(featData.items || [], initialExtras));
+        setTrendingApps(mergeList(trendData.items || [], initialExtras));
+        setRecentApps(mergeList(recentData.items || [], initialExtras));
+        setAllDiscoverApps(mergeList(discoverData.items || trendData.items || [], initialExtras));
         setCategories(catData.items || []);
+        setLoading(false);
+
+        // Non-blocking background sync with Firestore published_apps
+        fetchCloudPublishedApps()
+          .then((cloudApps) => {
+            if (!active || !cloudApps || cloudApps.length === 0) return;
+            const mergedExtras = buildExtraMap([...localApps, ...cloudApps]);
+            setFeaturedApps(mergeList(featData.items || [], mergedExtras));
+            setTrendingApps(mergeList(trendData.items || [], mergedExtras));
+            setRecentApps(mergeList(recentData.items || [], mergedExtras));
+            setAllDiscoverApps(mergeList(discoverData.items || trendData.items || [], mergedExtras));
+          })
+          .catch(() => {});
       } catch (err: any) {
-        if (active) setError(err.message || 'Unable to load storefront.');
-      } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setError(err.message || 'Unable to load storefront.');
+          setLoading(false);
+        }
       }
     }
     loadHome();
@@ -203,8 +238,49 @@ export const HomePage: React.FC = () => {
     };
   }, []);
 
-  const heroSlides =
+  const baseSlides =
     featuredApps.length > 0 ? featuredApps.slice(0, 4) : trendingApps.slice(0, 4);
+
+  const heroSlides = React.useMemo(() => {
+    if (!spotlightOverride?.appSlug) return baseSlides;
+    const pool = [...allDiscoverApps, ...featuredApps, ...trendingApps];
+    const matched = pool.find((a) => a.slug === spotlightOverride.appSlug);
+    const spotlightItem: PublicAppCardItem = matched
+      ? {
+          ...matched,
+          name: spotlightOverride.title || matched.name,
+          shortDescription:
+            spotlightOverride.description || matched.shortDescription,
+          bannerUrl:
+            spotlightOverride.thumbnailUrl ||
+            matched.bannerUrl ||
+            matched.iconUrl,
+          iconUrl:
+            matched.iconUrl ||
+            spotlightOverride.thumbnailUrl ||
+            '',
+          isFeatured: true,
+        }
+      : {
+          id: spotlightOverride.appId || -1,
+          slug: spotlightOverride.appSlug,
+          name: spotlightOverride.title || spotlightOverride.appSlug,
+          packageName: 'com.brotherstore.featured',
+          appType: 'app',
+          shortDescription: spotlightOverride.description || '',
+          iconUrl: spotlightOverride.thumbnailUrl || '',
+          bannerUrl: spotlightOverride.thumbnailUrl || null,
+          sourceType: 'featured',
+          redistributionAuthorized: true,
+          isFeatured: true,
+          downloadCount: 0,
+          verifiedRating: null,
+          verifiedRatingCount: 0,
+          updatedAt: new Date().toISOString(),
+        };
+    const rest = baseSlides.filter((s) => s.slug !== spotlightOverride.appSlug);
+    return [spotlightItem, ...rest].slice(0, 4);
+  }, [spotlightOverride, baseSlides, allDiscoverApps, featuredApps, trendingApps]);
 
   useEffect(() => {
     if (heroSlides.length <= 1) return;
@@ -293,81 +369,28 @@ export const HomePage: React.FC = () => {
 
             {/* Featured Release Showcase Card */}
             {currentHeroApp ? (
-              <div
-                onClick={() =>
+              <FeaturedAppCard
+                id={currentHeroApp.id}
+                slug={currentHeroApp.slug}
+                name={loc(currentHeroApp, 'name')}
+                description={loc(currentHeroApp, 'shortDescription')}
+                bannerUrl={currentHeroApp.bannerUrl}
+                bannerKey={(currentHeroApp as any).bannerKey}
+                iconUrl={currentHeroApp.iconUrl}
+                iconKey={(currentHeroApp as any).iconKey}
+                badgeLabel={lang === 'bn' ? 'ফিচার্ড' : 'Featured'}
+                ctaLabel={lang === 'bn' ? 'ডাউনলোড APK' : 'Download APK'}
+                slides={heroSlides.map((s) => ({ id: s.id, slug: s.slug }))}
+                activeSlideIndex={activeSlide % Math.max(1, heroSlides.length)}
+                onSelectSlide={(idx) => setActiveSlide(idx)}
+                onCardClick={() =>
                   navigateToApp(currentHeroApp.slug, {
                     name: loc(currentHeroApp, 'name'),
-                    iconUrl: currentHeroApp.iconUrl,
+                    iconUrl: resolveAppIconUrl(currentHeroApp) || '',
                   })
                 }
-                className="relative w-full h-56 sm:h-72 rounded-2xl bg-[#070B16] border border-violet-500/30 cursor-pointer overflow-hidden group shadow-xl"
-              >
-                <img
-                  src={
-                    currentHeroApp.bannerUrl ||
-                    currentHeroApp.iconUrl ||
-                    speedxHeroShowcaseImg
-                  }
-                  alt={loc(currentHeroApp, 'name')}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#05070D]/95 via-[#05070D]/35 to-transparent" />
-
-                <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <img
-                      src={currentHeroApp.iconUrl}
-                      alt={loc(currentHeroApp, 'name')}
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-violet-400/50 shadow-xl shrink-0 bg-slate-900"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-mono text-cyan-400 uppercase tracking-wider">
-                        Featured Release
-                      </div>
-                      <h2 className="text-white font-bold text-base sm:text-xl truncate font-display">
-                        {loc(currentHeroApp, 'name')}
-                      </h2>
-                      <p className="text-xs text-slate-300 truncate hidden sm:block">
-                        {loc(currentHeroApp, 'shortDescription')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(`/app/${currentHeroApp.slug}`);
-                    }}
-                    className="px-4 py-2 rounded-xl neon-explore-btn text-white font-bold text-xs sm:text-sm shrink-0 cursor-pointer whitespace-nowrap"
-                  >
-                    Download APK
-                  </button>
-                </div>
-
-                {heroSlides.length > 1 && (
-                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                    {heroSlides.map((s, idx) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        aria-label={`Slide ${idx + 1}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveSlide(idx);
-                        }}
-                        className={`w-2 h-2 rounded-full transition-all cursor-pointer ${
-                          idx === activeSlide
-                            ? 'bg-cyan-400 scale-125 ring-2 ring-cyan-400/40'
-                            : 'bg-white/45 hover:bg-white/75'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+                onCtaClick={() => navigate(`/app/${currentHeroApp.slug}`)}
+              />
             ) : (
               <div className="w-full h-56 sm:h-72 rounded-2xl bg-slate-900/70 animate-pulse" />
             )}

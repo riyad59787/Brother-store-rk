@@ -3,6 +3,10 @@ import { Download, ShieldCheck, Package, Heart, Star } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { formatBytes } from '../i18n/translations.ts';
 import { formatSafeRating, hasPositiveRating } from '../utils/rating.ts';
+import {
+  resolveAppBannerUrl,
+  resolveAppIconUrl,
+} from '../utils/imageUrl.ts';
 
 export interface PublicAppCardItem {
   id: number;
@@ -63,6 +67,9 @@ export const AppCard: React.FC<{ app: PublicAppCardItem }> = ({ app }) => {
     isInWishlist,
   } = useApp();
   const [imgError, setImgError] = useState(false);
+  const [iconError, setIconError] = useState(false);
+  const safeBannerSrc = resolveAppBannerUrl(app);
+  const safeIconSrc = resolveAppIconUrl(app);
   const cardRef = useRef<HTMLElement>(null);
   const rafRef = useRef<number | null>(null);
   const isDark = theme === 'dark';
@@ -158,9 +165,9 @@ export const AppCard: React.FC<{ app: PublicAppCardItem }> = ({ app }) => {
       <div>
         {/* Visual Header & Icon Showcase */}
         <div className="relative h-40 w-full overflow-hidden bg-[#060913]">
-          {!imgError && (app.bannerUrl || app.iconUrl) ? (
+          {!imgError && safeBannerSrc ? (
             <img
-              src={app.bannerUrl || app.iconUrl}
+              src={safeBannerSrc}
               alt={loc(app, 'name')}
               referrerPolicy="no-referrer"
               loading="lazy"
@@ -225,14 +232,19 @@ export const AppCard: React.FC<{ app: PublicAppCardItem }> = ({ app }) => {
 
           {/* App Icon + Category + Title Overlay */}
           <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end gap-3">
-            {app.iconUrl && (
+            {!iconError && safeIconSrc ? (
               <img
-                src={app.iconUrl}
+                src={safeIconSrc}
                 alt={loc(app, 'name')}
                 referrerPolicy="no-referrer"
                 loading="lazy"
-                className="w-11 h-11 rounded-xl object-cover border border-white/25 bg-slate-950 shrink-0 shadow-lg"
+                onError={() => setIconError(true)}
+                className="w-11 h-11 rounded-xl object-contain p-0.5 border border-white/25 bg-slate-950 shrink-0 shadow-lg"
               />
+            ) : (
+              <div className="w-11 h-11 rounded-xl border border-white/20 bg-slate-900 shrink-0 shadow-lg flex items-center justify-center text-cyan-300">
+                <Package className="w-5 h-5" />
+              </div>
             )}
             <div className="min-w-0 flex-1">
               <div

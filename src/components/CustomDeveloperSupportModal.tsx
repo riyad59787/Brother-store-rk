@@ -258,7 +258,7 @@ export const CustomDeveloperSupportModal: React.FC = () => {
                 <form onSubmit={handleSubmitTicket} className="space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                      <label className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {lang === 'bn' ? 'আপনার নাম *' : 'Your Name *'}
                       </label>
                       <input
@@ -267,12 +267,16 @@ export const CustomDeveloperSupportModal: React.FC = () => {
                         value={senderName}
                         onChange={(e) => setSenderName(e.target.value)}
                         placeholder={lang === 'bn' ? 'যেমন: আরিফ হাসান' : 'e.g. John Doe'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900/80 text-white text-xs focus:border-emerald-500 focus:outline-none"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:border-emerald-500 focus:outline-none ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900/90 text-white placeholder:text-slate-400'
+                            : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-500'
+                        }`}
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                      <label className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {lang === 'bn' ? 'ইমেইল বা টেলিগ্রাম ইউজারনেম' : 'Email or Telegram Handle'}
                       </label>
                       <input
@@ -280,20 +284,28 @@ export const CustomDeveloperSupportModal: React.FC = () => {
                         value={senderContact}
                         onChange={(e) => setSenderContact(e.target.value)}
                         placeholder="@username or email@example.com"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900/80 text-white text-xs focus:border-emerald-500 focus:outline-none"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:border-emerald-500 focus:outline-none ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900/90 text-white placeholder:text-slate-400'
+                            : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-500'
+                        }`}
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                      <label className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {lang === 'bn' ? 'অনুরোধের ধরণ' : 'Request Category'}
                       </label>
                       <select
                         value={requestType}
                         onChange={(e) => setRequestType(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900/80 text-white text-xs focus:border-emerald-500 focus:outline-none"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:border-emerald-500 focus:outline-none ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900/90 text-white'
+                            : 'border-slate-300 bg-slate-50 text-slate-900'
+                        }`}
                       >
                         <option value="app_request">
                           {lang === 'bn' ? 'নতুন অ্যাপের জন্য অনুরোধ (App Request)' : 'New App Request'}
@@ -311,7 +323,7 @@ export const CustomDeveloperSupportModal: React.FC = () => {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                      <label className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {lang === 'bn' ? 'অ্যাপ বা গেমের নাম (যদি থাকে)' : 'Target App Name (Optional)'}
                       </label>
                       <input
@@ -319,13 +331,17 @@ export const CustomDeveloperSupportModal: React.FC = () => {
                         value={appName}
                         onChange={(e) => setAppName(e.target.value)}
                         placeholder="e.g. Minecraft, VectorCAD, etc."
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900/80 text-white text-xs focus:border-emerald-500 focus:outline-none"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:border-emerald-500 focus:outline-none ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900/90 text-white placeholder:text-slate-400'
+                            : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-500'
+                        }`}
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
+                    <label className={`block text-xs font-bold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                       {lang === 'bn' ? 'আপনার মেসেজ বা বিস্তারিত *' : 'Your Detailed Message *'}
                     </label>
                     <textarea
@@ -338,7 +354,11 @@ export const CustomDeveloperSupportModal: React.FC = () => {
                           ? 'কোন অ্যাপটি চান অথবা কি সমস্যা হচ্ছে তা বিস্তারিত লিখুন...'
                           : 'Describe which app you want added, or any issue you are facing...'
                       }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900/80 text-white text-xs focus:border-emerald-500 focus:outline-none resize-none"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:border-emerald-500 focus:outline-none resize-none ${
+                        isDark
+                          ? 'border-slate-700 bg-slate-900/90 text-white placeholder:text-slate-400'
+                          : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-500'
+                      }`}
                     />
                   </div>
 
@@ -362,32 +382,32 @@ export const CustomDeveloperSupportModal: React.FC = () => {
           {/* Tab 3: Quick FAQs & Guides */}
           {activeTab === 'faq' && (
             <div className="p-5 sm:p-6 space-y-3.5 text-xs">
-              <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+              <div className={`p-3.5 rounded-2xl border space-y-1.5 ${isDark ? 'bg-slate-900/70 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`font-bold flex items-center gap-1.5 ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
                   <Smartphone className="w-4 h-4" />
                   <span>XAPK / Split APK কিভাবে ইনস্টল করবেন?</span>
                 </div>
-                <p className="text-slate-300 leading-relaxed">
+                <p className={`leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                   XAPK ফাইলে একাধিক Split APK ও OBB ডাটা থাকে। ব্রাদার স্টোর অ্যাপ ডাউনলোড করে ওপেন করলে এক ক্লিকে স্বয়ংক্রিয়ভাবে ইনস্টল হয়ে যাবে। অথবা ZArchiver দিয়ে আনজিপ করে ইনস্টল করতে পারেন।
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-cyan-300 flex items-center gap-1.5">
+              <div className={`p-3.5 rounded-2xl border space-y-1.5 ${isDark ? 'bg-slate-900/70 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`font-bold flex items-center gap-1.5 ${isDark ? 'text-cyan-300' : 'text-cyan-800'}`}>
                   <ShieldCheck className="w-4 h-4" />
                   <span>Play Protect ব্লক দেখালে কি করবেন?</span>
                 </div>
-                <p className="text-slate-300 leading-relaxed">
+                <p className={`leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                   কিছু মোড বা থার্ড-পার্টি টুলসে প্লে-প্রটেক্ট সতর্কবার্তা দিতে পারে। আমাদের সমস্ত ফাইল SHA-256 দিয়ে ভেরিফাইড। &quot;Install Anyway (Unsafe)&quot; অপশনে ক্লিক করে নিরাপদে ইনস্টল করতে পারেন।
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-rose-300 flex items-center gap-1.5">
+              <div className={`p-3.5 rounded-2xl border space-y-1.5 ${isDark ? 'bg-slate-900/70 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`font-bold flex items-center gap-1.5 ${isDark ? 'text-rose-300' : 'text-rose-800'}`}>
                   <HeartHandshake className="w-4 h-4" />
                   <span>ডেভেলপারকে কিভাবে সাপোর্ট করবেন?</span>
                 </div>
-                <p className="text-slate-300 leading-relaxed">
+                <p className={`leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                   আমাদের ইউটিউব চ্যানেলে সাবস্ক্রাইব করুন, টেলিগ্রাম গ্রুপে যুক্ত হোন এবং বন্ধুদের সাথে অ্যাপ লিংক শেয়ার করুন। আপনাদের সাপোর্টই আমাদের এগিয়ে যাওয়ার শক্তি!
                 </p>
               </div>
