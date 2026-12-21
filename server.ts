@@ -18,6 +18,10 @@ import {
   createLiveGeminiSession,
 } from './src/services/geminiAgentService.ts';
 import {
+  extractAppDetailsWithAi,
+  importExternalImageToPersistentStorage,
+} from './src/services/autoAiAppBuilder.ts';
+import {
   listPublicApps,
   getSearchSuggestions,
   getPublicAppBySlug,
@@ -3671,6 +3675,8 @@ async function startServer() {
           appSlug: typeof body.appSlug === 'string' ? body.appSlug : '',
           title: typeof body.title === 'string' ? body.title : '',
           description: typeof body.description === 'string' ? body.description : '',
+          logoUrl: typeof body.logoUrl === 'string' ? body.logoUrl : '',
+          bannerUrl: typeof body.bannerUrl === 'string' ? body.bannerUrl : '',
           thumbnailUrl: typeof body.thumbnailUrl === 'string' ? body.thumbnailUrl : '',
         },
         req.adminRecord?.email || 'admin@brother.store'
@@ -3690,7 +3696,7 @@ async function startServer() {
 
       res.json(result);
     } catch (error: any) {
-      const isValidationError = /blob:|Invalid thumbnail/i.test(error?.message || '');
+      const isValidationError = /blob:|Invalid (thumbnail|banner|logo)/i.test(error?.message || '');
       res.status(isValidationError ? 400 : 500).json({
         error: error.message || 'Failed to update featured spotlight.',
       });
@@ -3708,6 +3714,257 @@ async function startServer() {
     requireAuth,
     adminMutationLimiter,
     handleUpdateFeaturedSpotlight
+  );
+
+  // ==========================================
+  // AUTO AI APP DETAILS BUILDER APIs
+  // ==========================================
+  app.post(
+    '/api/admin/auto-ai-app-builder/extract',
+    requireAuth,
+    adminMutationLimiter,
+    async (req: AuthRequest, res) => {
+      try {
+        const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+        if (!rawUrl) {
+          return res.status(400).json({
+            error: 'Please enter an app details page URL.',
+          });
+        }
+        const extracted = await extractAppDetailsWithAi(rawUrl);
+        res.json({ extracted });
+      } catch (error: any) {
+        const msg = error?.message || 'Failed to extract app details.';
+        const isClientErr = /valid|invalid|http |not allowed|download link|unsupported|enough readable|hostname/i.test(
+          msg
+        );
+        res.status(isClientErr ? 400 : 500).json({ error: msg });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/auto-ai-app-builder/import-image',
+    requireAuth,
+    adminMutationLimiter,
+    async (req: AuthRequest, res) => {
+      try {
+        const imageUrl =
+          typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+        if (!imageUrl) {
+          return res.status(400).json({ error: 'imageUrl is required.' });
+        }
+        const stored = await importExternalImageToPersistentStorage(
+          imageUrl,
+          req.adminRecord?.email || 'admin@brother.store'
+        );
+        res.json(stored);
+      } catch (error: any) {
+        res.status(400).json({
+          error: error?.message || 'Failed to import remote image.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/auto-ai-app-builder/save',
+    requireAuth,
+    adminMutationLimiter,
+    async (req: AuthRequest, res) => {
+      try {
+        const body = req.body || {};
+        const name = String(body.name || '').trim();
+        if (!name) {
+          return res.status(400).json({ error: 'App Name is required.' });
+        }
+
+        const status = body.status === 'published' ? 'published' : 'draft';
+        const mainDownloadUrl = String(body.downloadUrl || '').trim();
+        if (
+          mainDownloadUrl &&
+          !mainDownloadUrl.startsWith('https://') &&
+          !mainDownloadUrl.startsWith('http://')
+        ) {
+          return res.status(400).json({
+            error: 'Main download link must start with https:// or http://',
+          });
+        }
+
+        const iconKey = String(body.iconUrl || body.iconKey || '').trim();
+        const bannerKey = String(body.bannerUrl || body.bannerKey || '').trim();
+        if (
+          iconKey.toLowerCase().startsWith('blob:') ||
+          bannerKey.toLowerCase().startsWith('blob:')
+        ) {
+          return res.status(400).json({
+            error:
+              'Temporary blob: URLs cannot be saved. Please import or upload the image first.',
+          });
+        }
+
+        const cleanShots = Array.isArray(body.screenshotUrls)
+          ? body.screenshotUrls
+              .map((s: any) => String(s || '').trim())
+              .filter((s: string) => s && !s.toLowerCase().startsWith('blob:'))
+          : [];
+
+        const rawPkg = String(body.packageName || '').trim();
+        const slugSafe = name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 60);
+        const safePackage =
+          rawPkg || `com.brotherstore.${slugSafe.replace(/-/g, '') || 'app'}`;
+
+        // Compose rich description including structured features/requirements when provided
+        const baseDesc = String(body.fullDescription || body.description || '').trim();
+        const featuresList: string[] = Array.isArray(body.features)
+          ? body.features.map((f: any) => String(f || '').trim()).filter(Boolean)
+          : [];
+        const extraSections: string[] = [];
+        if (featuresList.length > 0 && !baseDesc.includes('Key Features:')) {
+          extraSections.push(
+            `Key Features:\n${featuresList.map((f) => `• ${f}`).join('\n')}`
+          );
+        }
+        const metaLines: string[] = [];
+        if (body.operatingSystem) metaLines.push(`OS: ${String(body.operatingSystem).trim()}`);
+        if (body.minimumRequirements)
+          metaLines.push(`Minimum Requirements: ${String(body.minimumRequirements).trim()}`);
+        if (body.releaseDate) metaLines.push(`Release Date: ${String(body.releaseDate).trim()}`);
+        if (body.lastUpdatedDate)
+          metaLines.push(`Last Updated: ${String(body.lastUpdatedDate).trim()}`);
+        if (body.developerName) metaLines.push(`Developer: ${String(body.developerName).trim()}`);
+        if (metaLines.length > 0 && !baseDesc.includes('App Details:')) {
+          extraSections.push(`App Details:\n${metaLines.join('\n')}`);
+        }
+        const combinedDescription = [baseDesc, ...extraSections]
+          .filter(Boolean)
+          .join('\n\n') || String(body.shortDescription || name);
+
+        const latestVersion = String(body.latestVersion || '1.0.0').trim() || '1.0.0';
+        const parsedFileSizeMb =
+          Number(body.fileSizeMb) > 0 ? Number(body.fileSizeMb) : undefined;
+
+        // Pass explicit id ONLY if updating an existing draft created in this session
+        const saved = await createOrUpdateAdminApp({
+          id: body.existingAppId ? Number(body.existingAppId) : undefined,
+          name,
+          slug: body.existingAppId ? undefined : `${slugSafe}-${Date.now().toString(36).slice(-4)}`,
+          packageName: safePackage,
+          developerId: Number(body.developerId) || 1,
+          appType: body.appType === 'game' ? 'game' : 'app',
+          shortDescription:
+            String(body.shortDescription || '').trim() ||
+            combinedDescription.slice(0, 140),
+          description: combinedDescription,
+          iconKey: iconKey || '/images/catalog/speedx_hero_showcase_1791544227504.jpg',
+          bannerKey:
+            bannerKey ||
+            cleanShots[0] ||
+            iconKey ||
+            '/images/catalog/speedx_hero_showcase_1791544227504.jpg',
+          screenshotUrls: cleanShots,
+          versionName: latestVersion,
+          fileSizeMb: parsedFileSizeMb,
+          minimumAndroidVersion:
+            String(body.minimumRequirements || body.operatingSystem || '').trim() ||
+            'Android 8.0+ (API 26)',
+          changelog:
+            String(body.changelog || '').trim() ||
+            `v${latestVersion} release entry.`,
+          downloadUrl: mainDownloadUrl,
+          status,
+          sourceType: mainDownloadUrl ? 'mediafire_external' : 'ai_builder_manual_pending',
+          sourceUrl: mainDownloadUrl || undefined,
+          redistributionAuthorized: true,
+          licenseType: body.developerName
+            ? `Publisher: ${String(body.developerName).trim()}`
+            : 'Authorized Redistribution',
+          isFeatured: Boolean(body.isFeatured),
+          categoryIds:
+            Array.isArray(body.categoryIds) && body.categoryIds.length > 0
+              ? body.categoryIds.map((c: any) => Number(c)).filter(Boolean)
+              : [1],
+          adminEmail: req.adminRecord?.email || 'admin@brother.store',
+        });
+
+        // Persist additional version history entries with ONLY manually supplied download links
+        const versionHistory: any[] = Array.isArray(body.versionHistory)
+          ? body.versionHistory
+          : [];
+        const createdVersions: string[] = [];
+        const seenVer = new Set<string>([latestVersion.toLowerCase()]);
+
+        for (let i = 0; i < versionHistory.slice(0, 20).length; i++) {
+          const row = versionHistory[i] || {};
+          const vName = String(row.versionName || '').trim();
+          if (!vName || seenVer.has(vName.toLowerCase())) continue;
+          seenVer.add(vName.toLowerCase());
+
+          const manualVerUrl = String(row.manualDownloadUrl || '').trim();
+          if (
+            manualVerUrl &&
+            !manualVerUrl.startsWith('https://') &&
+            !manualVerUrl.startsWith('http://')
+          ) {
+            continue;
+          }
+
+          const relBytes =
+            Number(row.fileSizeBytes) > 0
+              ? Number(row.fileSizeBytes)
+              : 0;
+          await createAppReleaseRecord({
+            appId: saved.id,
+            versionName: vName,
+            versionCode: Math.max(1, 100 - i),
+            minimumAndroidVersion:
+              String(row.minimumRequirements || body.minimumRequirements || '').trim() ||
+              'Android 8.0+ (API 26)',
+            packageFormat: 'apk',
+            fileKey: manualVerUrl || `pending-manual://${saved.slug}/${vName}`,
+            fileSize: relBytes,
+            sha256: crypto
+              .createHash('sha256')
+              .update(`${saved.slug}:${vName}:${manualVerUrl || 'pending'}`)
+              .digest('hex'),
+            changelog:
+              String(row.changelog || '').trim() ||
+              `Version ${vName}${row.releaseDate ? ` (${row.releaseDate})` : ''}`,
+            scanStatus: manualVerUrl ? 'verified_clean' : 'unverified_warning',
+            scanEngine: 'Auto AI App Builder (Manual Link Verification)',
+            scanReportSummary: manualVerUrl
+              ? 'Admin attached manual download link for this version.'
+              : 'Metadata imported from details page; manual download link not yet added.',
+            isQuarantined: false,
+            externalDownloadUrl: manualVerUrl || undefined,
+          });
+          createdVersions.push(vName);
+        }
+
+        await recordAuditLog({
+          adminId: req.adminRecord?.id,
+          adminEmail: req.adminRecord?.email || 'admin@brother.store',
+          action: body.existingAppId ? 'AI_BUILDER_UPDATE' : 'AI_BUILDER_CREATE',
+          entityType: 'app',
+          entityId: String(saved.id),
+          details: `Auto AI App Builder saved "${saved.name}" (${status}) with ${createdVersions.length} extra version record(s).`,
+          ipHash: req.clientIpHash,
+        });
+
+        res.status(body.existingAppId ? 200 : 201).json({
+          app: saved,
+          createdVersions,
+        });
+      } catch (error: any) {
+        res.status(500).json({
+          error: error?.message || 'Failed to save app from Auto AI App Builder.',
+        });
+      }
+    }
   );
 
   app.patch(

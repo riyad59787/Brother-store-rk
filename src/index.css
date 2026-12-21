@@ -185,7 +185,7 @@
     scroll-behavior: auto;
   }
 
-  /* Universal Dark-Mode High-Contrast Text Legibility */
+  /* Universal Dark-Mode High-Contrast Text Legibility (only inside @layer base so explicit utility colors win) */
   html.dark,
   html.dark body {
     background-color: #0B0F17;
@@ -196,7 +196,7 @@
   html.dark h2,
   html.dark h3,
   html.dark h4 {
-    color: #ffffff;
+    color: inherit;
   }
 
   /* Prevent dim dark text on dark surfaces WITHOUT breaking white/light pills, buttons, or inputs */
@@ -212,33 +212,55 @@
   html.dark .bg-white .text-slate-700,
   html.dark .bg-white.text-slate-900,
   html.dark .bg-white.text-slate-800,
+  html.dark .bg-white.text-slate-700,
   html.dark .bg-slate-50 .text-slate-900,
-  html.dark .bg-slate-100 .text-slate-900 {
+  html.dark .bg-slate-50 .text-slate-800,
+  html.dark .bg-slate-100 .text-slate-900,
+  html.dark .bg-slate-100 .text-slate-800 {
     color: #0f172a;
   }
 
-  html.dark .text-slate-600:not(.bg-white):not(.bg-slate-50) {
+  html.dark .text-slate-600:not(.bg-white):not(.bg-slate-50):not(.bg-slate-100) {
     color: #e2e8f0;
   }
 
-  html.dark .text-slate-500:not(.bg-white):not(.bg-slate-50) {
+  html.dark .text-slate-500:not(.bg-white):not(.bg-slate-50):not(.bg-slate-100) {
     color: #cbd5e1;
   }
 
-  html.dark .text-slate-400:not(.bg-white):not(.bg-slate-50) {
-    color: #b4c2d4;
+  html.dark .text-slate-400:not(.bg-white):not(.bg-slate-50):not(.bg-slate-100) {
+    color: #cbd5e1;
   }
 
-  /* Readable form inputs and placeholders in dark mode */
-  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not(.bg-white),
-  html.dark textarea:not(.bg-white),
-  html.dark select:not(.bg-white) {
+  /* Light-mode safety net: prevent washed-out light-gray text directly on light cards */
+  html:not(.dark) .bg-white > .text-slate-300,
+  html:not(.dark) .bg-white > .text-slate-200,
+  html:not(.dark) .bg-white > .text-slate-100,
+  html:not(.dark) .bg-slate-50 > .text-slate-300,
+  html:not(.dark) .bg-slate-50 > .text-slate-200,
+  html:not(.dark) .bg-slate-50 > .text-slate-100 {
+    color: #334155;
+  }
+
+  html:not(.dark) .bg-white .text-slate-400,
+  html:not(.dark) .bg-slate-50 .text-slate-400,
+  html:not(.dark) .bg-slate-100 .text-slate-400 {
+    color: #475569;
+  }
+
+  /* Readable form inputs and placeholders in dark & light mode */
+  html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not(.bg-white):not(.bg-slate-50),
+  html.dark textarea:not(.bg-white):not(.bg-slate-50),
+  html.dark select:not(.bg-white):not(.bg-slate-50) {
     color: #f8fafc;
   }
 
   html.dark input.bg-white,
   html.dark textarea.bg-white,
-  html.dark select.bg-white {
+  html.dark select.bg-white,
+  html.dark input.bg-slate-50,
+  html.dark textarea.bg-slate-50,
+  html.dark select.bg-slate-50 {
     color: #0f172a;
   }
 
@@ -541,19 +563,33 @@ html.lite-mode .liquid-button-sheen::before {
   animation: appLaunchRipple 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Stylish Highlights & Glowing Typographic Hierarchy */
+/* Stylish Highlights & Glowing Typographic Hierarchy (with safe solid fallbacks) */
 .text-highlight {
-  background: linear-gradient(135deg, #10b981 0%, #06b6d4 50%, #8b5cf6 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #10b981;
   font-weight: 800;
 }
 
 .text-highlight-gold {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #f97316 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #f59e0b;
   font-weight: 800;
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .text-highlight {
+    background: linear-gradient(135deg, #10b981 0%, #06b6d4 50%, #8b5cf6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+  }
+
+  .text-highlight-gold {
+    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #f97316 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+  }
 }
 
 .badge-highlight {
@@ -706,17 +742,23 @@ html.lite-mode .liquid-button-sheen::before {
   transform: translateX(130%);
 }
 
-/* Multi-color gradient brand text & buttons */
+/* Multi-color gradient brand text & buttons (with safe solid fallback) */
 .brand-gradient-text {
-  background: linear-gradient(
-    135deg,
-    var(--brand-primary) 0%,
-    var(--brand-secondary) 50%,
-    var(--brand-tertiary) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--brand-primary);
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .brand-gradient-text {
+    background: linear-gradient(
+      135deg,
+      var(--brand-primary) 0%,
+      var(--brand-secondary) 50%,
+      var(--brand-tertiary) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 }
 
 .brand-gradient-bg {
@@ -1188,53 +1230,79 @@ html.lite-mode .liquid-button-sheen::before {
   text-shadow: 0 1px 0 #064e3b, 0 2px 0 #022c22, 0 4px 10px rgba(0, 0, 0, 0.7), 0 0 18px rgba(16, 185, 129, 0.45);
 }
 
-/* Multi-Font Text Design Treatments & Glowing Highlights */
+/* Multi-Font Text Design Treatments & Glowing Highlights (with safe solid fallbacks) */
 .text-stylish-neon {
-  background: linear-gradient(135deg, #ffffff 0%, #a7f3d0 35%, #22d3ee 70%, #67e8f9 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #67e8f9;
   filter: drop-shadow(0 0 16px rgba(34, 211, 238, 0.45));
 }
 
 .text-stylish-gold {
-  background: linear-gradient(135deg, #fffbeb 0%, #fde68a 40%, #f59e0b 80%, #d97706 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #fbbf24;
   filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.4));
 }
 
 .text-stylish-emerald {
-  background: linear-gradient(135deg, #ecfdf5 0%, #6ee7b7 40%, #10b981 80%, #059669 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #34d399;
   filter: drop-shadow(0 0 16px rgba(16, 185, 129, 0.45));
 }
 
 .text-stylish-cyber {
-  background: linear-gradient(135deg, #f0fdf4 0%, #67e8f9 35%, #06b6d4 75%, #3b82f6 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #22d3ee;
   filter: drop-shadow(0 0 18px rgba(6, 182, 212, 0.45));
 }
 
 .text-stylish-violet {
-  background: linear-gradient(135deg, #f5f3ff 0%, #c4b5fd 35%, #a855f7 75%, #ec4899 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #c4b5fd;
   filter: drop-shadow(0 0 18px rgba(168, 85, 247, 0.45));
 }
 
 .text-stylish-chrome {
-  background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 30%, #94a3b8 60%, #f8fafc 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #f8fafc;
   filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.25));
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .text-stylish-neon {
+    background: linear-gradient(135deg, #ffffff 0%, #a7f3d0 35%, #22d3ee 70%, #67e8f9 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .text-stylish-gold {
+    background: linear-gradient(135deg, #fffbeb 0%, #fde68a 40%, #f59e0b 80%, #d97706 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .text-stylish-emerald {
+    background: linear-gradient(135deg, #ecfdf5 0%, #6ee7b7 40%, #10b981 80%, #059669 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .text-stylish-cyber {
+    background: linear-gradient(135deg, #f0fdf4 0%, #67e8f9 35%, #06b6d4 75%, #3b82f6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .text-stylish-violet {
+    background: linear-gradient(135deg, #f5f3ff 0%, #c4b5fd 35%, #a855f7 75%, #ec4899 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .text-stylish-chrome {
+    background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 30%, #94a3b8 60%, #f8fafc 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 }
 
 /* Subtle Breathing Glow for Cards and Featured Badges */
@@ -1510,16 +1578,7 @@ html:not(.dark) .type-3d-section {
 }
 
 .type-3d-metallic {
-  background-image: linear-gradient(
-    180deg,
-    #ffffff 0%,
-    #e2e8f0 48%,
-    #cbd5e1 62%,
-    #f8fafc 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #f8fafc;
   filter: drop-shadow(0 1px 0 rgba(15, 23, 42, 0.55))
     drop-shadow(0 2px 4px rgba(2, 6, 23, 0.35))
     drop-shadow(0 0 8px rgba(125, 211, 252, 0.18));
@@ -1533,27 +1592,14 @@ html:not(.dark) .type-3d-section {
 }
 
 html:not(.dark) .type-3d-metallic {
-  background-image: linear-gradient(
-    180deg,
-    #0f172a 0%,
-    #1e293b 55%,
-    #334155 100%
-  );
+  color: #0f172a;
   filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.7))
     drop-shadow(0 2px 3px rgba(15, 23, 42, 0.14));
 }
 
 /* Header brand keeps crisp white metallic highlight even in light mode over dark/colored topbar */
 .type-3d-brand-white {
-  background-image: linear-gradient(
-    180deg,
-    #ffffff 0%,
-    #f1f5f9 55%,
-    #dbeafe 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #ffffff;
   filter: drop-shadow(0 1px 0 rgba(15, 23, 42, 0.48))
     drop-shadow(0 2px 4px rgba(2, 6, 23, 0.28));
   transition: filter 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1562,6 +1608,42 @@ html:not(.dark) .type-3d-metallic {
 .type-3d-brand-white:hover {
   filter: drop-shadow(0 1px 0 rgba(15, 23, 42, 0.55))
     drop-shadow(0 0 10px rgba(103, 232, 249, 0.36));
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .type-3d-metallic {
+    background-image: linear-gradient(
+      180deg,
+      #ffffff 0%,
+      #e2e8f0 48%,
+      #cbd5e1 62%,
+      #f8fafc 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  html:not(.dark) .type-3d-metallic {
+    background-image: linear-gradient(
+      180deg,
+      #0f172a 0%,
+      #1e293b 55%,
+      #334155 100%
+    );
+  }
+
+  .type-3d-brand-white {
+    background-image: linear-gradient(
+      180deg,
+      #ffffff 0%,
+      #f1f5f9 55%,
+      #dbeafe 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 }
 
 /* Safe fallbacks for Lite Mode, old browsers & reduced motion */

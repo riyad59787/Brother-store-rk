@@ -2645,10 +2645,16 @@ export async function getFeaturedSpotlight(): Promise<GitFeaturedSpotlight | nul
   const store = await getCatalogStore();
   const s = store.featuredSpotlight;
   if (!s || !s.appSlug) return null;
-  const safeThumb = normalizeAppImageUrl(s.thumbnailUrl) || '';
+  const safeBanner =
+    normalizeAppImageUrl(s.bannerUrl) ||
+    normalizeAppImageUrl(s.thumbnailUrl) ||
+    '';
+  const safeLogo = normalizeAppImageUrl(s.logoUrl) || '';
   return {
     ...s,
-    thumbnailUrl: safeThumb,
+    logoUrl: safeLogo,
+    bannerUrl: safeBanner,
+    thumbnailUrl: safeBanner,
   };
 }
 
@@ -2658,23 +2664,36 @@ export async function updateFeaturedSpotlight(
     appSlug?: string;
     title?: string;
     description?: string;
+    logoUrl?: string;
+    bannerUrl?: string;
     thumbnailUrl?: string;
   },
   adminEmail = 'admin@brother.store'
 ): Promise<{ spotlight: GitFeaturedSpotlight | null; cmsSync: any }> {
   const rawSlug = String(input.appSlug || '').trim();
-  const rawThumb = String(input.thumbnailUrl || '').trim();
+  const rawBanner = String(input.bannerUrl ?? input.thumbnailUrl ?? '').trim();
+  const rawLogo = String(input.logoUrl ?? '').trim();
 
-  if (rawThumb && rawThumb.toLowerCase().startsWith('blob:')) {
+  if (
+    (rawBanner && rawBanner.toLowerCase().startsWith('blob:')) ||
+    (rawLogo && rawLogo.toLowerCase().startsWith('blob:'))
+  ) {
     throw new Error(
       'Temporary blob: URLs cannot be saved. Please upload the image file or enter a permanent HTTPS / storage URL.'
     );
   }
 
-  const normalizedThumb = rawThumb ? normalizeAppImageUrl(rawThumb) : null;
-  if (rawThumb && !normalizedThumb) {
+  const normalizedBanner = rawBanner ? normalizeAppImageUrl(rawBanner) : null;
+  if (rawBanner && !normalizedBanner) {
     throw new Error(
-      'Invalid thumbnail URL. Use an uploaded image or a permanent https:// or /api/media/ URL.'
+      'Invalid banner URL. Use an uploaded image or a permanent https:// or /api/media/ URL.'
+    );
+  }
+
+  const normalizedLogo = rawLogo ? normalizeAppImageUrl(rawLogo) : null;
+  if (rawLogo && !normalizedLogo) {
+    throw new Error(
+      'Invalid logo URL. Use an uploaded image or a permanent https:// or /api/media/ URL.'
     );
   }
 
@@ -2705,19 +2724,29 @@ export async function updateFeaturedSpotlight(
         String(input.description || '').trim() ||
         targetApp?.shortDescription ||
         '';
-      const finalThumb =
-        normalizedThumb ||
+      const finalBanner =
+        normalizedBanner ||
         resolveAppBannerUrl({
           bannerKey: targetApp?.bannerKey,
           iconKey: targetApp?.iconKey,
         }) ||
         '';
+      const finalLogo =
+        normalizedLogo ||
+        resolveAppIconUrl({
+          iconKey: targetApp?.iconKey,
+          bannerKey: targetApp?.bannerKey,
+        }) ||
+        '';
 
-      // Keep the selected app marked featured and persist its updated banner if provided
+      // Keep the selected app marked featured and persist logo & banner independently
       if (targetApp) {
         targetApp.isFeatured = true;
-        if (normalizedThumb) {
-          targetApp.bannerKey = normalizedThumb;
+        if (normalizedBanner) {
+          targetApp.bannerKey = normalizedBanner;
+        }
+        if (normalizedLogo) {
+          targetApp.iconKey = normalizedLogo;
         }
         targetApp.updatedAt = nowIso;
       }
@@ -2727,7 +2756,9 @@ export async function updateFeaturedSpotlight(
         appSlug: finalSlug,
         title: finalTitle.slice(0, 160),
         description: finalDescription.slice(0, 400),
-        thumbnailUrl: finalThumb,
+        logoUrl: finalLogo,
+        bannerUrl: finalBanner,
+        thumbnailUrl: finalBanner,
         updatedAt: nowIso,
         updatedBy: adminEmail,
       };
@@ -2735,7 +2766,7 @@ export async function updateFeaturedSpotlight(
     },
     {
       commitMessage: saved
-        ? `feat(spotlight): update featured app to ${rawSlug}`
+        ? `feat(spotlight): update featured app logo/banner for ${rawSlug}`
         : 'feat(spotlight): clear custom featured spotlight override',
       adminEmail,
     }

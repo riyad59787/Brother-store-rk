@@ -39,7 +39,11 @@ export const Footer: React.FC = () => {
                 >
                   Brother
                 </span>
-                <span className="text-base font-bold font-brand-casual px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                <span
+                  className={`text-base font-bold font-brand-casual px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 ${
+                    isDark ? 'text-emerald-300' : 'text-emerald-700'
+                  }`}
+                >
                   Store
                 </span>
               </div>
@@ -61,7 +65,9 @@ export const Footer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/support')}
-                className="text-xs font-bold text-emerald-400 hover:underline cursor-pointer"
+                className={`text-xs font-bold hover:underline cursor-pointer ${
+                  isDark ? 'text-emerald-300' : 'text-emerald-700'
+                }`}
               >
                 {lang === 'bn' ? 'সাপোর্ট ও রিকোয়েস্ট →' : 'Open Support Hub →'}
               </button>
@@ -98,12 +104,18 @@ export const Footer: React.FC = () => {
             <OfficialSocialLinksGrid compact isDark={isDark} />
           </div>
 
-          <div className="pt-1 text-xs text-slate-400 flex flex-wrap items-center gap-2">
-            <Mail className="w-3.5 h-3.5 text-emerald-400" />
+          <div
+            className={`pt-1 text-xs flex flex-wrap items-center gap-2 ${
+              isDark ? 'text-slate-300' : 'text-slate-700'
+            }`}
+          >
+            <Mail className={`w-3.5 h-3.5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             <span>Official Email:</span>
             <a
               href="mailto:mdrk59787@gmail.com"
-              className="text-emerald-400 font-mono font-bold hover:underline"
+              className={`font-mono font-bold hover:underline ${
+                isDark ? 'text-emerald-300' : 'text-emerald-700'
+              }`}
             >
               mdrk59787@gmail.com
             </a>

@@ -325,6 +325,8 @@ export interface GitFeaturedSpotlight {
   appSlug: string;
   title: string;
   description: string;
+  logoUrl?: string;
+  bannerUrl?: string;
   thumbnailUrl: string;
   updatedAt: string;
   updatedBy?: string;

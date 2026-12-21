@@ -46,6 +46,7 @@ import {
 import { useApp, RotationAdItem } from '../context/AppContext.tsx';
 import { formatBytes } from '../i18n/translations.ts';
 import { FeaturedSpotlightEditor } from '../components/FeaturedSpotlightEditor.tsx';
+import { AutoAiAppBuilderPanel } from '../components/AutoAiAppBuilderPanel.tsx';
 import {
   DEFAULT_CATALOG_BANNER,
   isTemporaryBlobUrl,
@@ -85,6 +86,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<
     | 'apps'
+    | 'ai_builder'
     | 'ads'
     | 'publish_html'
     | 'overview'
@@ -1875,18 +1877,20 @@ export const AdminDashboardPage: React.FC = () => {
         >
           <div className="flex flex-wrap items-center gap-2 font-mono">
             <GitBranch className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span className="font-semibold text-emerald-400">
+            <span className={`font-semibold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
               Git-Based JSON Store:
             </span>
-            <span className="text-slate-200">{cmsStatus.catalogFilePath}</span>
-            <span className="text-slate-600">·</span>
-            <span className="text-slate-400">
+            <span className={isDark ? 'text-slate-100' : 'text-slate-900'}>
+              {cmsStatus.catalogFilePath}
+            </span>
+            <span className={isDark ? 'text-slate-500' : 'text-slate-400'}>·</span>
+            <span className={isDark ? 'text-slate-300' : 'text-slate-600'}>
               Rev #{cmsStatus.revision} ({formatBytes(cmsStatus.catalogFileBytes)})
             </span>
             {cmsStatus.catalogSha256 && (
               <>
-                <span className="text-slate-600">·</span>
-                <span className="text-slate-400">
+                <span className={isDark ? 'text-slate-500' : 'text-slate-400'}>·</span>
+                <span className={isDark ? 'text-slate-300' : 'text-slate-600'}>
                   SHA-256: {cmsStatus.catalogSha256.slice(0, 12)}...
                 </span>
               </>
@@ -1967,6 +1971,10 @@ export const AdminDashboardPage: React.FC = () => {
               label: `Apps (${dashboardData?.apps?.length || 0})`,
             },
             {
+              id: 'ai_builder',
+              label: 'Auto AI Builder',
+            },
+            {
               id: 'pro_promo_inbox',
               label: `Promo Codes & Support (${promoCodes.length})`,
             },
@@ -2039,6 +2047,24 @@ export const AdminDashboardPage: React.FC = () => {
             <X className="w-4 h-4" />
           </button>
         </div>
+      )}
+
+      {/* AUTO AI APP DETAILS BUILDER TAB */}
+      {activeTab === 'ai_builder' && dashboardData && (
+        <AutoAiAppBuilderPanel
+          adminFetch={adminFetch}
+          categories={dashboardData.categories || []}
+          developers={dashboardData.developers || []}
+          isDark={isDark}
+          onSaved={(savedApp, status) => {
+            setStatusMessage(
+              status === 'published'
+                ? `Published "${savedApp.name}" via Auto AI App Builder.`
+                : `Saved draft "${savedApp.name}" via Auto AI App Builder.`
+            );
+            void loadDashboard();
+          }}
+        />
       )}
 
       {/* TAB 1: APP & DRAFT MANAGEMENT WORKFLOW DATA GRID */}
@@ -2290,10 +2316,10 @@ export const AdminDashboardPage: React.FC = () => {
                           <div className="w-12 h-12 mx-auto rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
                             <Search className="w-6 h-6" />
                           </div>
-                          <div className="font-bold text-base text-slate-100">
+                          <div className={`font-bold text-base ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                             "{gridSearch}" দিয়ে কোনো অ্যাপ ফিল্টারে মেলেনি
                           </div>
-                          <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+                          <p className={`text-xs max-w-md mx-auto leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                             কোনো অ্যাপ মুছে যায়নি বা ডিলিট হয়নি! আপনার ক্যাটালগের সব অ্যাপ সুরক্ষিত রয়েছে। শুধু ফিল্টার রিসেট করলেই সব অ্যাপ পুনরায় প্রদর্শিত হবে।
                           </p>
                           <div>

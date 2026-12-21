@@ -112,7 +112,9 @@ export const HomePage: React.FC = () => {
     appSlug: string;
     title: string;
     description: string;
-    thumbnailUrl: string;
+    logoUrl?: string;
+    bannerUrl?: string;
+    thumbnailUrl?: string;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -245,6 +247,9 @@ export const HomePage: React.FC = () => {
     if (!spotlightOverride?.appSlug) return baseSlides;
     const pool = [...allDiscoverApps, ...featuredApps, ...trendingApps];
     const matched = pool.find((a) => a.slug === spotlightOverride.appSlug);
+    const customBanner =
+      spotlightOverride.bannerUrl || spotlightOverride.thumbnailUrl || '';
+    const customLogo = spotlightOverride.logoUrl || '';
     const spotlightItem: PublicAppCardItem = matched
       ? {
           ...matched,
@@ -252,12 +257,13 @@ export const HomePage: React.FC = () => {
           shortDescription:
             spotlightOverride.description || matched.shortDescription,
           bannerUrl:
-            spotlightOverride.thumbnailUrl ||
+            customBanner ||
             matched.bannerUrl ||
             matched.iconUrl,
           iconUrl:
+            customLogo ||
             matched.iconUrl ||
-            spotlightOverride.thumbnailUrl ||
+            customBanner ||
             '',
           isFeatured: true,
         }
@@ -268,8 +274,8 @@ export const HomePage: React.FC = () => {
           packageName: 'com.brotherstore.featured',
           appType: 'app',
           shortDescription: spotlightOverride.description || '',
-          iconUrl: spotlightOverride.thumbnailUrl || '',
-          bannerUrl: spotlightOverride.thumbnailUrl || null,
+          iconUrl: customLogo || customBanner || '',
+          bannerUrl: customBanner || customLogo || null,
           sourceType: 'featured',
           redistributionAuthorized: true,
           isFeatured: true,
@@ -306,7 +312,11 @@ export const HomePage: React.FC = () => {
           {/* Hero Spotlight Copy + Featured Carousel */}
           <div className="flex-1 min-w-0 flex flex-col justify-between gap-5">
             <div className="space-y-3 pt-1">
-              <div className="text-xs font-mono uppercase tracking-widest text-cyan-400 font-semibold">
+              <div
+                className={`text-xs font-mono uppercase tracking-widest font-semibold ${
+                  isDark ? 'text-cyan-300' : 'text-indigo-700'
+                }`}
+              >
                 {lang === 'bn'
                   ? 'ব্রাদার স্টোর আরকে · পরবর্তী প্রজন্মের অ্যাপ মার্কেটপ্লেস'
                   : 'Brother Store RK · Next-Generation Marketplace'}
@@ -320,14 +330,26 @@ export const HomePage: React.FC = () => {
                 {lang === 'bn' ? (
                   <>
                     আপনার ডিজিটাল বিশ্ব{' '}
-                    <span className="bg-gradient-to-r from-violet-400 via-blue-400 to-cyan-400 bg-clip-text text-transparent">
+                    <span
+                      className={
+                        isDark
+                          ? 'text-cyan-300 bg-gradient-to-r from-violet-300 via-blue-300 to-cyan-300 bg-clip-text text-transparent'
+                          : 'text-indigo-700 bg-gradient-to-r from-violet-700 via-blue-700 to-cyan-700 bg-clip-text text-transparent'
+                      }
+                    >
                       আবিষ্কার করুন
                     </span>
                   </>
                 ) : (
                   <>
                     DISCOVER YOUR{' '}
-                    <span className="bg-gradient-to-r from-violet-400 via-blue-400 to-cyan-400 bg-clip-text text-transparent">
+                    <span
+                      className={
+                        isDark
+                          ? 'text-cyan-300 bg-gradient-to-r from-violet-300 via-blue-300 to-cyan-300 bg-clip-text text-transparent'
+                          : 'text-indigo-700 bg-gradient-to-r from-violet-700 via-blue-700 to-cyan-700 bg-clip-text text-transparent'
+                      }
+                    >
                       DIGITAL WORLD
                     </span>
                   </>
@@ -590,7 +612,11 @@ export const HomePage: React.FC = () => {
             >
               {lang === 'bn' ? 'ব্রাদার স্টোর অফিশিয়াল অ্যাপ' : 'Use Brother Store App'}
             </div>
-            <div className="text-xs text-slate-400 truncate font-sans">
+            <div
+              className={`text-xs truncate font-sans ${
+                isDark ? 'text-slate-300' : 'text-slate-600'
+              }`}
+            >
               {lang === 'bn' ? 'দ্রুত ও নিরাপদ XAPK/APK ইনস্টলার' : 'Fast and safe XAPK/APK installer'}
             </div>
           </div>
@@ -636,7 +662,11 @@ export const HomePage: React.FC = () => {
           >
             Discover
           </h2>
-          <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-[#24CD77] transition-colors" />
+          <ChevronRight
+            className={`w-5 h-5 group-hover:text-[#24CD77] transition-colors ${
+              isDark ? 'text-slate-300' : 'text-slate-600'
+            }`}
+          />
         </div>
 
         {loading ? (
@@ -667,7 +697,11 @@ export const HomePage: React.FC = () => {
               >
                 {lang === 'bn' ? 'স্টোরে এখনো কোনো অ্যাপ যোগ করা হয়নি' : 'Clean Catalog · No Apps Added Yet'}
               </h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
+              <p
+                className={`text-xs max-w-md mx-auto ${
+                  isDark ? 'text-slate-300' : 'text-slate-600'
+                }`}
+              >
                 {lang === 'bn'
                   ? 'আপনার অনুরোধ অনুযায়ী আজাইরা/ডামি অ্যাপস রিমুভ করা হয়েছে। আপনি যখন অ্যাডমিন প্যানেল থেকে অ্যাপ আপলোড করবেন তখনই এখানে দেখাবে।'
                   : 'All sample dummy apps have been removed per your request. As soon as you publish apps via Admin Panel, they will appear here.'}
@@ -1537,7 +1571,7 @@ export const CategoriesPage: React.FC<{ activeCategorySlug?: string }> = ({
             {selectedCatObj ? loc(selectedCatObj, 'name') : t('nav.categories')}
           </h1>
           {selectedCatObj && (
-            <p className="text-sm text-slate-400 mt-1">
+            <p className={`text-sm mt-1 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
               {loc(selectedCatObj, 'description')}
             </p>
           )}
@@ -1583,11 +1617,17 @@ export const CategoriesPage: React.FC<{ activeCategorySlug?: string }> = ({
                 <h2 className="text-lg font-bold mt-1 font-display">
                   {loc(cat, 'name')}
                 </h2>
-                <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                <p className={`text-xs mt-1.5 leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                   {loc(cat, 'description')}
                 </p>
               </div>
-              <div className="text-xs font-mono tabular-nums text-slate-400 pt-3 border-t border-slate-800/50 flex items-center justify-between">
+              <div
+                className={`text-xs font-mono tabular-nums pt-3 border-t flex items-center justify-between ${
+                  isDark
+                    ? 'text-slate-300 border-slate-800/70'
+                    : 'text-slate-600 border-slate-200'
+                }`}
+              >
                 <span>{cat.publishedAppCount} Published Releases</span>
                 <span className={`${accent.text} font-semibold`}>Explore →</span>
               </div>
@@ -1604,9 +1644,17 @@ export const CategoriesPage: React.FC<{ activeCategorySlug?: string }> = ({
             {selectedCatObj ? loc(selectedCatObj, 'name') : activeCategorySlug}
           </h2>
           {loading ? (
-            <div className="text-sm text-slate-400">Loading packages...</div>
+            <div className={`text-sm ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              Loading packages...
+            </div>
           ) : categoryApps.length === 0 ? (
-            <div className="p-8 rounded-xl border border-slate-800 text-sm text-slate-400">
+            <div
+              className={`p-8 rounded-xl border text-sm ${
+                isDark
+                  ? 'border-slate-800 text-slate-300 bg-[#111726]/60'
+                  : 'border-slate-200 text-slate-600 bg-white'
+              }`}
+            >
               No published packages in this category yet.
             </div>
           ) : (
@@ -1743,7 +1791,13 @@ export const DeveloperDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
           {loc(dev, 'bio')}
         </p>
 
-        <div className="pt-3 border-t border-slate-800/60 flex flex-wrap items-center gap-6 text-xs text-slate-400 font-mono">
+        <div
+          className={`pt-3 border-t flex flex-wrap items-center gap-6 text-xs font-mono ${
+            isDark
+              ? 'border-slate-800/70 text-slate-300'
+              : 'border-slate-200 text-slate-700'
+          }`}
+        >
           <span>
             Support Contact: {dev.supportEmail || 'support@brother.store'}
           </span>

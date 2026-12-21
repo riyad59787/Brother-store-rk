@@ -262,19 +262,29 @@ export const AppCard: React.FC<{ app: PublicAppCardItem }> = ({ app }) => {
         {/* Body Content */}
         <div className="p-4 space-y-2">
           {app.developer && (
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div
+              className={`flex items-center justify-between text-xs ${
+                isDark ? 'text-slate-300' : 'text-slate-600'
+              }`}
+            >
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   navigate(`/developer/${app.developer!.slug}`);
                 }}
-                className="hover:text-cyan-400 transition-colors truncate font-medium cursor-pointer"
+                className={`transition-colors truncate font-medium cursor-pointer ${
+                  isDark ? 'hover:text-cyan-300' : 'hover:text-indigo-700'
+                }`}
               >
                 {loc(app.developer, 'name')}
               </button>
               {app.developer.verifiedPublisher && (
-                <span className="inline-flex items-center gap-1 text-emerald-400 shrink-0 text-[11px]">
+                <span
+                  className={`inline-flex items-center gap-1 shrink-0 text-[11px] font-medium ${
+                    isDark ? 'text-emerald-300' : 'text-emerald-700'
+                  }`}
+                >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Verified</span>
                 </span>
@@ -296,8 +306,8 @@ export const AppCard: React.FC<{ app: PublicAppCardItem }> = ({ app }) => {
       <div
         className={`px-4 py-3 border-t flex items-center justify-between gap-2 text-xs ${
           isDark
-            ? 'border-violet-500/20 text-slate-400 bg-[#070B16]/70'
-            : 'border-slate-100 text-slate-500 bg-slate-50/75'
+            ? 'border-violet-500/20 text-slate-300 bg-[#070B16]/70'
+            : 'border-slate-200 text-slate-600 bg-slate-50/90'
         }`}
       >
         <div className="flex items-center gap-1.5 font-mono tabular-nums truncate">

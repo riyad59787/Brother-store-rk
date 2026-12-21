@@ -6,11 +6,15 @@ import {
   AlertCircle,
   Loader2,
   RotateCcw,
+  Image as ImageIcon,
+  Square,
+  X,
 } from 'lucide-react';
 import { FeaturedAppCard } from './FeaturedAppCard.tsx';
 import {
   isTemporaryBlobUrl,
   isLocalFilesystemPath,
+  normalizeAppImageUrl,
   resolveAppBannerUrl,
   resolveAppIconUrl,
 } from '../utils/imageUrl.ts';
@@ -32,10 +36,11 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
   const [selectedSlug, setSelectedSlug] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [thumbnailUrl, setThumbnailUrl] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadingTarget, setUploadingTarget] = useState<'logo' | 'banner' | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -56,13 +61,17 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
           setSelectedSlug(data.spotlight.appSlug);
           setTitle(data.spotlight.title || '');
           setDescription(data.spotlight.description || '');
-          setThumbnailUrl(data.spotlight.thumbnailUrl || '');
+          setLogoUrl(data.spotlight.logoUrl || '');
+          setBannerUrl(
+            data.spotlight.bannerUrl || data.spotlight.thumbnailUrl || ''
+          );
         } else if (apps.length > 0) {
           const initial = apps.find((a) => a.isFeatured) || apps[0];
           setSelectedSlug(initial.slug);
           setTitle(initial.name || '');
           setDescription(initial.shortDescription || '');
-          setThumbnailUrl(resolveAppBannerUrl(initial) || '');
+          setLogoUrl(resolveAppIconUrl(initial) || '');
+          setBannerUrl(resolveAppBannerUrl(initial) || '');
         }
       } catch {
         // Keep form usable even if spotlight endpoint has not been configured yet
@@ -83,13 +92,14 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
     if (match) {
       setTitle(match.name || '');
       setDescription(match.shortDescription || '');
-      setThumbnailUrl(resolveAppBannerUrl(match) || '');
+      setLogoUrl(resolveAppIconUrl(match) || '');
+      setBannerUrl(resolveAppBannerUrl(match) || '');
     }
   };
 
-  const handleUploadThumbnail = async (file: File) => {
+  const handleUploadAsset = async (file: File, target: 'logo' | 'banner') => {
     try {
-      setUploading(true);
+      setUploadingTarget(target);
       setFeedback(null);
       const dataBase64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -107,20 +117,33 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Thumbnail upload failed.');
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            `Failed to upload ${target === 'logo' ? 'logo' : 'banner'}.`
+        );
+      }
 
-      setThumbnailUrl(data.url);
-      setFeedback({
-        type: 'success',
-        text: `Thumbnail uploaded persistently (${data.filename}). Click Save Featured App to apply.`,
-      });
+      if (target === 'logo') {
+        setLogoUrl(data.url);
+        setFeedback({
+          type: 'success',
+          text: `Logo uploaded (${data.filename}). Click Save Featured App to apply.`,
+        });
+      } else {
+        setBannerUrl(data.url);
+        setFeedback({
+          type: 'success',
+          text: `Banner uploaded (${data.filename}). Click Save Featured App to apply.`,
+        });
+      }
     } catch (err: any) {
       setFeedback({
         type: 'error',
-        text: err.message || 'Failed to upload thumbnail.',
+        text: err.message || `Failed to upload ${target}.`,
       });
     } finally {
-      setUploading(false);
+      setUploadingTarget(null);
     }
   };
 
@@ -134,11 +157,21 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
       return;
     }
 
-    const trimmedThumb = thumbnailUrl.trim();
-    if (isTemporaryBlobUrl(trimmedThumb) || isLocalFilesystemPath(trimmedThumb)) {
+    const trimmedLogo = logoUrl.trim();
+    const trimmedBanner = bannerUrl.trim();
+
+    if (isTemporaryBlobUrl(trimmedLogo) || isLocalFilesystemPath(trimmedLogo)) {
       setFeedback({
         type: 'error',
-        text: 'Temporary blob: or local file paths cannot be saved. Please upload the image file or paste a permanent HTTPS / storage URL.',
+        text: 'Featured Logo cannot use a temporary blob: or local file path. Please upload the logo image or paste a permanent HTTPS / storage URL.',
+      });
+      return;
+    }
+
+    if (isTemporaryBlobUrl(trimmedBanner) || isLocalFilesystemPath(trimmedBanner)) {
+      setFeedback({
+        type: 'error',
+        text: 'Featured Banner cannot use a temporary blob: or local file path. Please upload the banner image or paste a permanent HTTPS / storage URL.',
       });
       return;
     }
@@ -153,7 +186,9 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
           title: title.trim() || selectedApp?.name || selectedSlug,
           description:
             description.trim() || selectedApp?.shortDescription || '',
-          thumbnailUrl: trimmedThumb,
+          logoUrl: trimmedLogo,
+          bannerUrl: trimmedBanner,
+          thumbnailUrl: trimmedBanner,
         }),
       });
       const data = await res.json();
@@ -161,14 +196,18 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
 
       // Best-effort Firestore sync so cloud-backed views stay consistent
       if (selectedApp) {
+        const finalLogo = trimmedLogo || resolveAppIconUrl(selectedApp) || undefined;
+        const finalBanner =
+          trimmedBanner || resolveAppBannerUrl(selectedApp) || undefined;
         const cloudRes = await persistAppToCloudAndLocal({
           ...selectedApp,
           name: title.trim() || selectedApp.name,
           shortDescription:
             description.trim() || selectedApp.shortDescription || '',
-          bannerUrl: trimmedThumb || resolveAppBannerUrl(selectedApp) || undefined,
-          bannerKey: trimmedThumb || selectedApp.bannerKey || undefined,
-          iconUrl: resolveAppIconUrl(selectedApp) || trimmedThumb || undefined,
+          iconUrl: finalLogo,
+          iconKey: finalLogo || selectedApp.iconKey,
+          bannerUrl: finalBanner,
+          bannerKey: finalBanner || selectedApp.bannerKey,
           isFeatured: true,
           status: selectedApp.status || 'published',
         });
@@ -177,12 +216,12 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
           : ' · Saved to server database (Firestore sync requires Google admin login)';
         setFeedback({
           type: 'success',
-          text: `Saved Featured App "${data.spotlight?.title || title}"${cloudNote}`,
+          text: `Saved Featured App "${data.spotlight?.title || title}" with separate Logo & Banner${cloudNote}`,
         });
       } else {
         setFeedback({
           type: 'success',
-          text: `Saved Featured App "${data.spotlight?.title || title}".`,
+          text: `Saved Featured App "${data.spotlight?.title || title}" with separate Logo & Banner.`,
         });
       }
 
@@ -226,9 +265,18 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
 
   const inputClass = `w-full px-3 py-2 rounded-lg border text-xs ${
     isDark
-      ? 'bg-[#0B0F17] border-slate-700 text-slate-100 placeholder:text-slate-500'
-      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+      ? 'bg-[#0B0F17] border-slate-700 text-slate-100 placeholder:text-slate-400'
+      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-500'
   }`;
+
+  const mutedText = isDark ? 'text-slate-300' : 'text-slate-600';
+  const labelText = isDark ? 'text-slate-100' : 'text-slate-900';
+  const sectionCard = isDark
+    ? 'bg-[#0B1020] border-slate-700/80'
+    : 'bg-slate-50 border-slate-200';
+
+  const safeLogoPreview = normalizeAppImageUrl(logoUrl);
+  const safeBannerPreview = normalizeAppImageUrl(bannerUrl);
 
   return (
     <div
@@ -244,19 +292,23 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold">
-              Homepage Featured App Spotlight
+            <h3 className={`text-sm font-bold ${labelText}`}>
+              Homepage Featured App Spotlight (Logo &amp; Banner আলাদা)
             </h3>
-            <p className="text-[11px] text-slate-400">
-              Select the featured app, upload a persistent thumbnail, and preview the homepage card before saving.
+            <p className={`text-[11px] ${mutedText}`}>
+              Choose the featured app and upload the square <strong>Logo</strong> and wide <strong>Banner</strong> separately, then preview before saving.
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={handleClearOverride}
-          disabled={saving}
-          className="px-2.5 py-1.5 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          disabled={saving || Boolean(uploadingTarget)}
+          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+            isDark
+              ? 'border-slate-600 text-slate-200 hover:bg-slate-800 hover:text-white'
+              : 'border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+          }`}
         >
           <RotateCcw className="w-3 h-3" />
           <span>Reset Default</span>
@@ -264,7 +316,7 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-xs text-slate-400 py-4">
+        <div className={`flex items-center gap-2 text-xs py-4 ${mutedText}`}>
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>Loading featured spotlight settings...</span>
         </div>
@@ -273,7 +325,9 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
           {/* Controls */}
           <div className="space-y-3 text-xs">
             <div>
-              <label className="block font-semibold mb-1">Featured App</label>
+              <label className={`block font-semibold mb-1 ${labelText}`}>
+                Featured App
+              </label>
               <select
                 value={selectedSlug}
                 onChange={(e) => handleSelectApp(e.target.value)}
@@ -288,68 +342,208 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
               </select>
             </div>
 
-            <div>
-              <label className="block font-semibold mb-1">Title</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Free Fire Windows"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="block font-semibold mb-1">Description</label>
-              <textarea
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short description shown directly below the app name"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="font-semibold">
-                  Featured Thumbnail URL (persistent storage)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={`block font-semibold mb-1 ${labelText}`}>
+                  Title
                 </label>
-                <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 font-bold text-[11px] inline-flex items-center gap-1">
-                  {uploading ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Upload className="w-3 h-3" />
-                  )}
-                  <span>{uploading ? 'Uploading...' : 'Upload Image'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    disabled={uploading}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleUploadThumbnail(file);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Free Fire Windows"
+                  className={inputClass}
+                />
               </div>
-              <input
-                type="text"
-                value={thumbnailUrl}
-                onChange={(e) => setThumbnailUrl(e.target.value)}
-                placeholder="/api/media/... or https://..."
-                className={`${inputClass} font-mono`}
-              />
+
+              <div>
+                <label className={`block font-semibold mb-1 ${labelText}`}>
+                  Description
+                </label>
+                <input
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Shown below the app name"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {/* 1. SEPARATE FEATURED LOGO / APP ICON SECTION */}
+            <div className={`p-3 rounded-xl border space-y-2 ${sectionCard}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Square className="w-3.5 h-3.5 text-cyan-400" />
+                  <span className={`font-bold text-xs ${labelText}`}>
+                    1. Featured Logo / Icon (ছোট লোগো)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLogoUrl('')}
+                      className={`p-1 rounded-md border text-[10px] cursor-pointer ${
+                        isDark
+                          ? 'border-slate-600 text-slate-300 hover:text-white hover:bg-slate-800'
+                          : 'border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                      }`}
+                      title="Clear logo URL"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 hover:bg-cyan-500/30 font-bold text-[11px] inline-flex items-center gap-1">
+                    {uploadingTarget === 'logo' ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Upload className="w-3 h-3" />
+                    )}
+                    <span>
+                      {uploadingTarget === 'logo' ? 'Uploading...' : 'Upload Logo'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={Boolean(uploadingTarget)}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleUploadAsset(file, 'logo');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-12 h-12 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center p-1 ${
+                    isDark
+                      ? 'bg-[#070B16] border-cyan-500/40'
+                      : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {safeLogoPreview ? (
+                    <img
+                      src={safeLogoPreview}
+                      alt="Logo preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain rounded-lg"
+                    />
+                  ) : (
+                    <Square className="w-5 h-5 text-slate-400" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <input
+                    type="text"
+                    value={logoUrl}
+                    onChange={(e) => setLogoUrl(e.target.value)}
+                    placeholder="Square logo URL (/api/media/... or https://...)"
+                    className={`${inputClass} font-mono`}
+                  />
+                  <div className={`text-[10px] ${mutedText}`}>
+                    Recommended: square icon (1:1, e.g. 512×512 PNG/WebP).
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. SEPARATE FEATURED BANNER / COVER SECTION */}
+            <div className={`p-3 rounded-xl border space-y-2 ${sectionCard}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-violet-400" />
+                  <span className={`font-bold text-xs ${labelText}`}>
+                    2. Featured Banner / Cover (বড় ব্যানার)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {bannerUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setBannerUrl('')}
+                      className={`p-1 rounded-md border text-[10px] cursor-pointer ${
+                        isDark
+                          ? 'border-slate-600 text-slate-300 hover:text-white hover:bg-slate-800'
+                          : 'border-slate-300 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                      }`}
+                      title="Clear banner URL"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-violet-500/20 border border-violet-400/50 text-violet-200 hover:bg-violet-500/30 font-bold text-[11px] inline-flex items-center gap-1">
+                    {uploadingTarget === 'banner' ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Upload className="w-3 h-3" />
+                    )}
+                    <span>
+                      {uploadingTarget === 'banner' ? 'Uploading...' : 'Upload Banner'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={Boolean(uploadingTarget)}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleUploadAsset(file, 'banner');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-20 h-12 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center ${
+                    isDark
+                      ? 'bg-[#070B16] border-violet-500/40'
+                      : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {safeBannerPreview ? (
+                    <img
+                      src={safeBannerPreview}
+                      alt="Banner preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <ImageIcon className="w-5 h-5 text-slate-400" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <input
+                    type="text"
+                    value={bannerUrl}
+                    onChange={(e) => setBannerUrl(e.target.value)}
+                    placeholder="Wide banner URL (/api/media/... or https://...)"
+                    className={`${inputClass} font-mono`}
+                  />
+                  <div className={`text-[10px] ${mutedText}`}>
+                    Recommended: landscape image (16:9, e.g. 1280×720 JPG/WebP).
+                  </div>
+                </div>
+              </div>
             </div>
 
             {feedback && (
               <div
                 className={`p-2.5 rounded-lg border text-[11px] flex items-start gap-2 ${
                   feedback.type === 'success'
-                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
-                    : 'bg-rose-500/10 border-rose-500/35 text-rose-300'
+                    ? isDark
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : isDark
+                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                    : 'bg-rose-50 border-rose-300 text-rose-800'
                 }`}
               >
                 {feedback.type === 'success' ? (
@@ -364,7 +558,7 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || uploading}
+              disabled={saving || Boolean(uploadingTarget)}
               className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {saving ? (
@@ -378,7 +572,7 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
 
           {/* Live Preview */}
           <div className="space-y-1.5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-cyan-400">
+            <div className={`text-[11px] font-mono uppercase tracking-wider font-semibold ${isDark ? 'text-cyan-300' : 'text-indigo-700'}`}>
               Live Homepage Card Preview
             </div>
             <FeaturedAppCard
@@ -390,12 +584,8 @@ export const FeaturedSpotlightEditor: React.FC<FeaturedSpotlightEditorProps> = (
                 selectedApp?.shortDescription ||
                 'Add a short description to display below the app name.'
               }
-              bannerUrl={thumbnailUrl || resolveAppBannerUrl(selectedApp)}
-              iconUrl={
-                resolveAppIconUrl(selectedApp) ||
-                thumbnailUrl ||
-                null
-              }
+              bannerUrl={bannerUrl || resolveAppBannerUrl(selectedApp)}
+              iconUrl={logoUrl || resolveAppIconUrl(selectedApp) || null}
               badgeLabel="Featured"
               ctaLabel="Download APK"
               previewMode

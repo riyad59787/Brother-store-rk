@@ -1062,19 +1062,39 @@ export const AppDetailPage: React.FC<{ slug: string; focusDownload?: boolean }> 
               {loc(app, 'description')}
             </div>
 
-            <div className="pt-4 border-t border-slate-800/60 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-400">
+            <div
+              className={`pt-4 border-t grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs ${
+                isDark
+                  ? 'border-slate-800/60 text-slate-300'
+                  : 'border-slate-200 text-slate-600'
+              }`}
+            >
               <div>
-                <span className="font-semibold text-slate-300">
+                <span
+                  className={`font-semibold ${
+                    isDark ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
                   Source Attribution:
                 </span>{' '}
                 {app.licenseType}
               </div>
               <div>
-                <span className="font-semibold text-slate-300">
+                <span
+                  className={`font-semibold ${
+                    isDark ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
                   First Published:
                 </span>{' '}
                 {new Date(app.createdAt).toLocaleDateString()} ·{' '}
-                <span className="font-semibold text-slate-300">Updated:</span>{' '}
+                <span
+                  className={`font-semibold ${
+                    isDark ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  Updated:
+                </span>{' '}
                 {new Date(app.updatedAt).toLocaleDateString()}
               </div>
             </div>
@@ -1429,27 +1449,31 @@ export const AppDetailPage: React.FC<{ slug: string; focusDownload?: boolean }> 
                             <span className="text-base font-bold font-mono tabular-nums text-emerald-400">
                               v{rel.versionName}
                             </span>
-                            <span className="text-xs font-mono tabular-nums text-slate-400">
+                            <span className={`text-xs font-mono tabular-nums ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                               (Build {rel.versionCode})
                             </span>
-                            <span aria-hidden="true" className="text-slate-600">
+                            <span aria-hidden="true" className={isDark ? 'text-slate-500' : 'text-slate-400'}>
                               ·
                             </span>
                             <span
                               className={`text-xs font-medium ${
                                 isLatest
-                                  ? 'text-emerald-400 font-semibold'
-                                  : 'text-slate-400'
+                                  ? isDark
+                                    ? 'text-emerald-400 font-semibold'
+                                    : 'text-emerald-700 font-semibold'
+                                  : isDark
+                                  ? 'text-slate-300'
+                                  : 'text-slate-600'
                               }`}
                             >
                               {isLatest
                                 ? t('app.latestBadge')
                                 : t('app.previousBadge')}
                             </span>
-                            <span aria-hidden="true" className="text-slate-600">
+                            <span aria-hidden="true" className={isDark ? 'text-slate-500' : 'text-slate-400'}>
                               ·
                             </span>
-                            <span className="text-xs font-mono uppercase text-slate-300">
+                            <span className={`text-xs font-mono uppercase ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                               {rel.packageFormat === 'xapk_split'
                                 ? 'Split XAPK'
                                 : 'APK'}
@@ -1457,7 +1481,7 @@ export const AppDetailPage: React.FC<{ slug: string; focusDownload?: boolean }> 
                           </div>
 
                           {/* Zero-Pill Metadata Line */}
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400 font-mono tabular-nums">
+                          <div className={`flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                             <span>
                               {new Date(rel.publishedAt).toLocaleDateString()}
                             </span>
